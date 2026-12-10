@@ -84,7 +84,7 @@ async function save() {
       >
         Holds spares (answers mention it after the place in use)
       </n-checkbox>
-      <label v-if="!isCompartment && place.kind !== 'level'" class="field">
+      <label v-if="!isCompartment && place.kind !== 'level' && place.kind !== 'building'" class="field">
         <span>Where it is</span>
         <n-cascader
           v-model:value="form.parentId"

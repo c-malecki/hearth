@@ -25,11 +25,12 @@ type App struct {
 	log     *slog.Logger
 	now     func() time.Time
 	live    *live.Broker
+	tries   *tries // wrong passphrases, for the sign-in lockout
 }
 
 // New wires the application to its database and data directory.
 func New(ctx context.Context, db *store.DB, dataDir string, log *slog.Logger) (*App, error) {
-	a := &App{db: db, dataDir: dataDir, log: log, now: time.Now, live: live.New()}
+	a := &App{db: db, dataDir: dataDir, log: log, now: time.Now, live: live.New(), tries: newTries()}
 	db.OnCommit(a.publishEvents)
 	return a, nil
 }

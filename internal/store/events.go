@@ -10,10 +10,7 @@ import (
 // Log records an event as part of this write, by the transaction's actor. data is any JSON-able
 // detail (nil for none). The event reaches the live stream once the write commits.
 func (t *Tx) Log(typ, summary string, refs []domain.Ref, data any) (domain.Event, error) {
-	ev := domain.Event{At: t.now, PersonID: t.actor.PersonID, Type: typ, Summary: summary, Refs: refs}
-	if ev.Refs == nil {
-		ev.Refs = []domain.Ref{}
-	}
+	ev := domain.Event{At: t.now, PersonID: t.actor.PersonID, Type: typ, Summary: summary, Refs: uniqueRefs(refs)}
 	var raw any
 	if data != nil {
 		b, err := json.Marshal(data)
@@ -29,7 +26,7 @@ func (t *Tx) Log(typ, summary string, refs []domain.Ref, data any) (domain.Event
 		return ev, err
 	}
 	ev.ID = id
-	for _, r := range uniqueRefs(ev.Refs) {
+	for _, r := range ev.Refs {
 		if _, err := t.exec(`INSERT INTO event_refs (ref, event_id) VALUES (?, ?)`, string(r), id); err != nil {
 			return ev, err
 		}
@@ -38,11 +35,13 @@ func (t *Tx) Log(typ, summary string, refs []domain.Ref, data any) (domain.Event
 	return ev, nil
 }
 
+// uniqueRefs drops repeated and empty refs, and refs to id 0 (such as the top of the place tree,
+// which isn't a record).
 func uniqueRefs(refs []domain.Ref) []domain.Ref {
 	seen := map[domain.Ref]bool{}
-	out := refs[:0:0]
+	out := []domain.Ref{}
 	for _, r := range refs {
-		if r != "" && !seen[r] {
+		if r != "" && !strings.HasSuffix(string(r), ":0") && !seen[r] {
 			seen[r] = true
 			out = append(out, r)
 		}

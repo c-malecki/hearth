@@ -82,6 +82,135 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/admin/session': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Who's signed in to the dashboard in this browser (open; 401 signin when nobody) */
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description The signed-in admin */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['Session']
+          }
+        }
+      }
+    }
+    put?: never
+    /** Sign in to the dashboard (open); sets the hearth_admin cookie */
+    post: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: {
+        content: {
+          'application/json': {
+            personId: number
+            passphrase: string
+          }
+        }
+      }
+      responses: {
+        /** @description Signed in */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['Session']
+          }
+        }
+      }
+    }
+    /** Sign out (open); removes the cookie */
+    delete: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description Signed out */
+        204: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/admin/setup': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Make the first admin and sign them in (open, but only from the hub itself and only once)
+     * @description Works while nobody can sign in yet (Status.setupNeeded) and only from a browser on the
+     *     computer Hearth runs on (Status.onHub). Someone already called `name` becomes the admin.
+     */
+    post: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: {
+        content: {
+          'application/json': {
+            name: string
+            color?: string
+            passphrase: string
+          }
+        }
+      }
+      responses: {
+        /** @description Set up and signed in */
+        201: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['Session']
+          }
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/people': {
     parameters: {
       query?: never
@@ -111,7 +240,7 @@ export interface paths {
       }
     }
     put?: never
-    /** Add a person (anyone may add the first one) */
+    /** Add a person (admin) */
     post: {
       parameters: {
         query?: never
@@ -150,7 +279,7 @@ export interface paths {
       cookie?: never
     }
     get?: never
-    /** Change a person */
+    /** Change a person (admin). The last admin can't stop being one. */
     put: {
       parameters: {
         query?: never
@@ -178,7 +307,7 @@ export interface paths {
       }
     }
     post?: never
-    /** Remove a person */
+    /** Remove a person (admin). The last admin can't be removed. */
     delete: {
       parameters: {
         query?: never
@@ -199,6 +328,48 @@ export interface paths {
         }
       }
     }
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/people/{id}/passphrase': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /** Set an admin's passphrase (admin); ends their other sessions */
+    put: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          id: number
+        }
+        cookie?: never
+      }
+      requestBody?: {
+        content: {
+          'application/json': {
+            passphrase: string
+          }
+        }
+      }
+      responses: {
+        /** @description Set */
+        204: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    post?: never
+    delete?: never
     options?: never
     head?: never
     patch?: never
@@ -277,7 +448,7 @@ export interface paths {
       }
     }
     put?: never
-    /** Add a level, room, container (from a template) or spot */
+    /** Add a level, room, container (from a template) or spot (admin) */
     post: {
       parameters: {
         query?: never
@@ -316,7 +487,7 @@ export interface paths {
       cookie?: never
     }
     get?: never
-    /** Put a place's children (not compartments) in order */
+    /** Put a place's children (not compartments) in order (admin) */
     put: {
       parameters: {
         query?: never
@@ -357,7 +528,7 @@ export interface paths {
       cookie?: never
     }
     get?: never
-    /** Change a place (a different parentId moves it) */
+    /** Change a place (a different parentId moves it) (admin) */
     put: {
       parameters: {
         query?: never
@@ -385,7 +556,7 @@ export interface paths {
       }
     }
     post?: never
-    /** Remove a place (with withContents=true when things are inside it) */
+    /** Remove a place (with withContents=true when things are inside it) (admin) */
     delete: {
       parameters: {
         query?: {
@@ -428,7 +599,7 @@ export interface paths {
       cookie?: never
     }
     get?: never
-    /** Give a container (or compartment) a new layout; compartments follow it */
+    /** Give a container (or compartment) a new layout; compartments follow it (admin) */
     put: {
       parameters: {
         query?: never
@@ -471,7 +642,7 @@ export interface paths {
     }
     get?: never
     put?: never
-    /** Replace a container's layout with a template's */
+    /** Replace a container's layout with a template's (admin) */
     post: {
       parameters: {
         query?: never
@@ -500,6 +671,53 @@ export interface paths {
         }
       }
     }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/places/{id}/plan': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /**
+     * Save a level's floor plan (admin)
+     * @description The plan's bounds, its drawn shapes that aren't places, and the shapes of rooms,
+     *     containers and spots on the level (new ones are added). Containers and spots then belong
+     *     to the drawn room their middle is in. Places not listed keep their shapes.
+     */
+    put: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          id: number
+        }
+        cookie?: never
+      }
+      requestBody?: {
+        content: {
+          'application/json': components['schemas']['PlanChange']
+        }
+      }
+      responses: {
+        /** @description What the save did */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['PlanResult']
+          }
+        }
+      }
+    }
+    post?: never
     delete?: never
     options?: never
     head?: never
@@ -542,89 +760,6 @@ export interface paths {
     patch?: never
     trace?: never
   }
-  '/photos': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    get?: never
-    put?: never
-    /** Store a photo (multipart form field "photo") */
-    post: {
-      parameters: {
-        query?: never
-        header?: never
-        path?: never
-        cookie?: never
-      }
-      requestBody?: {
-        content: {
-          'multipart/form-data': {
-            /** Format: binary */
-            photo: string
-          }
-        }
-      }
-      responses: {
-        /** @description Stored */
-        201: {
-          headers: {
-            [name: string]: unknown
-          }
-          content: {
-            'application/json': components['schemas']['Photo']
-          }
-        }
-      }
-    }
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
-  '/photos/{id}': {
-    parameters: {
-      query?: never
-      header?: never
-      path?: never
-      cookie?: never
-    }
-    /** A stored photo as JPEG (size=thumb for the small one) */
-    get: {
-      parameters: {
-        query?: {
-          size?: 'thumb'
-        }
-        header?: never
-        path: {
-          id: number
-        }
-        cookie?: never
-      }
-      requestBody?: never
-      responses: {
-        /** @description The JPEG */
-        200: {
-          headers: {
-            [name: string]: unknown
-          }
-          content: {
-            'image/jpeg': string
-          }
-        }
-      }
-    }
-    put?: never
-    post?: never
-    delete?: never
-    options?: never
-    head?: never
-    patch?: never
-    trace?: never
-  }
 }
 export type webhooks = Record<string, never>
 export interface components {
@@ -633,6 +768,13 @@ export interface components {
       version: string
       /** @description How many people are in the household */
       people: number
+      /** @description Nobody can sign in to the dashboard yet */
+      setupNeeded: boolean
+      /** @description This request came from a browser on the computer Hearth runs on */
+      onHub: boolean
+    }
+    Session: {
+      person: components['schemas']['Person']
     }
     Person: {
       id: number | null
@@ -642,6 +784,10 @@ export interface components {
       /** @description #rrggbb, the color that marks things for this person */
       color: string
       sort: number
+      /** @description Signs in to the dashboard and changes the house's structure (adults only) */
+      admin: boolean
+      /** @description An admin who can sign in */
+      readonly hasPassphrase: boolean
     }
     Event: {
       id: number
@@ -673,10 +819,11 @@ export interface components {
       view: components['schemas']['View']
       cellType?: components['schemas']['CellType']
       layout: components['schemas']['Cell'] | null
-      geometry?: unknown
+      /** @description Where it is on its level's plan (a level's own is the plan's bounds); null when not drawn */
+      geometry: components['schemas']['Geometry'] | null
+      /** @description A level's drawn shapes that aren't places */
+      shapes?: components['schemas']['PlanShape'][]
       size: components['schemas']['Size'] | null
-      photoId: number | null
-      photoFit: components['schemas']['Fit'] | null
       /** @enum {string} */
       role: '' | 'overstock'
       notes: string
@@ -687,7 +834,51 @@ export interface components {
       updatedAt: string
     }
     /** @enum {string} */
-    PlaceKind: 'level' | 'room' | 'container' | 'compartment' | 'spot'
+    PlaceKind: 'building' | 'level' | 'room' | 'container' | 'compartment' | 'spot'
+    /** @description A box on a level's plan in inches from its top-left corner (never tilted) */
+    Geometry: {
+      /** @enum {string} */
+      shape: 'rect' | 'ellipse'
+      x: number
+      y: number
+      w: number
+      h: number
+      /**
+       * @description The side a container opens toward
+       * @enum {string}
+       */
+      front?: 'bottom' | 'left' | 'top' | 'right'
+    }
+    PlanShape: components['schemas']['Geometry'] & {
+      key: string
+      label: string
+      color: string
+    }
+    /** @description An existing room, container or spot (id), or a new one (key, kind, name, template) */
+    PlanPlace: {
+      id?: number | null
+      key?: string
+      kind?: components['schemas']['PlaceKind']
+      name?: string
+      icon?: string
+      template?: string
+      /** @description null takes it off the plan */
+      geometry: components['schemas']['Geometry'] | null
+    }
+    PlanChange: {
+      bounds: components['schemas']['Geometry']
+      shapes: components['schemas']['PlanShape'][]
+      places: components['schemas']['PlanPlace'][]
+    }
+    PlanResult: {
+      level: components['schemas']['Place']
+      /** @description New places' ids by their editor keys */
+      added: {
+        [key: string]: number
+      }
+      /** @description Moves into other rooms, like "Hutch → Dining room" */
+      moved: string[]
+    }
     /** @enum {string} */
     View: 'front' | 'top'
     /** @enum {string} */
@@ -708,12 +899,6 @@ export interface components {
       h: number
       d: number
     }
-    Fit: {
-      x: number
-      y: number
-      w: number
-      h: number
-    }
     NewPlace: {
       parentId?: number | null
       kind: components['schemas']['PlaceKind']
@@ -731,8 +916,6 @@ export interface components {
       color: string
       view: components['schemas']['View']
       size: components['schemas']['Size'] | null
-      photoId: number | null
-      photoFit: components['schemas']['Fit'] | null
       /** @enum {string} */
       role: '' | 'overstock'
       notes: string
@@ -765,11 +948,6 @@ export interface components {
       name?: string
       interior?: components['schemas']['TemplateCell']
       interiorView?: components['schemas']['View']
-    }
-    Photo: {
-      id: number
-      width: number
-      height: number
     }
     Error: {
       error: {

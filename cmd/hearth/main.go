@@ -3,6 +3,7 @@
 //
 //	hearth [serve] [-addr 127.0.0.1:8080] [-data ./data]
 //	hearth seed-demo -data DIR      fill a new data directory with a made-up household
+//	hearth admin -data DIR -person NAME   make NAME an admin with a new passphrase (typed in)
 //	hearth backup -data DIR
 //	hearth version
 //
@@ -10,6 +11,7 @@
 package main
 
 import (
+	"bufio"
 	"context"
 	"errors"
 	"flag"
@@ -18,6 +20,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"os/exec"
 	"os/signal"
 	"path/filepath"
 	"strings"
@@ -45,12 +48,14 @@ func main() {
 		err = serve(args)
 	case "seed-demo":
 		err = seedDemo(args)
+	case "admin":
+		err = makeAdmin(args)
 	case "backup":
 		err = backup(args)
 	case "version":
 		fmt.Println(version)
 	default:
-		err = fmt.Errorf("unknown command %q (serve, seed-demo, backup, version)", cmd)
+		err = fmt.Errorf("unknown command %q (serve, seed-demo, admin, backup, version)", cmd)
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "hearth:", err)
@@ -134,8 +139,80 @@ func seedDemo(args []string) error {
 	if err := a.SeedDemo(ctx); err != nil {
 		return err
 	}
-	fmt.Printf("Filled %s with a made-up household. Pick anyone in the \"who's using this?\" picker.\n", *dir)
+	fmt.Printf("Filled %s with a made-up household. Sign in to the dashboard (/admin) as Sam with the passphrase %q.\n",
+		*dir, app.DemoPassphrase)
 	return nil
+}
+
+// makeAdmin makes someone an admin with a new passphrase: the way back in after a forgotten
+// passphrase, or the way to set up a server without a browser on it.
+func makeAdmin(args []string) error {
+	fs := flag.NewFlagSet("admin", flag.ExitOnError)
+	dir := fs.String("data", "data", "data directory")
+	name := fs.String("person", "", "who becomes an admin (added as an adult if there's nobody of that name)")
+	fs.Parse(args)
+	if strings.TrimSpace(*name) == "" {
+		return errors.New("say who: -person NAME")
+	}
+	pass, err := readPassphrase(fmt.Sprintf("New passphrase for %s: ", *name))
+	if err != nil {
+		return err
+	}
+	ctx := context.Background()
+	a, db, err := openData(ctx, *dir, slog.New(slog.NewTextHandler(os.Stderr, nil)))
+	if err != nil {
+		return err
+	}
+	defer db.Close()
+	p, err := a.MakeAdmin(ctx, *name, pass)
+	if err != nil {
+		return err
+	}
+	fmt.Printf("%s is an admin. Sign in to the dashboard at /admin; their other sessions have ended.\n", p.Name)
+	return nil
+}
+
+// readPassphrase reads a passphrase: typed twice, hidden, at a terminal; one line when piped.
+func readPassphrase(prompt string) (string, error) {
+	in := bufio.NewReader(os.Stdin)
+	st, err := os.Stdin.Stat()
+	if err != nil {
+		return "", err
+	}
+	if st.Mode()&os.ModeCharDevice == 0 { // piped
+		line, err := in.ReadString('\n')
+		if err != nil && line == "" {
+			return "", errors.New("no passphrase on standard input")
+		}
+		return strings.TrimRight(line, "\r\n"), nil
+	}
+	hidden := exec.Command("stty", "-echo")
+	hidden.Stdin = os.Stdin
+	if hidden.Run() == nil {
+		defer func() {
+			shown := exec.Command("stty", "echo")
+			shown.Stdin = os.Stdin
+			shown.Run()
+		}()
+	}
+	ask := func(p string) (string, error) {
+		fmt.Fprint(os.Stderr, p)
+		line, err := in.ReadString('\n')
+		fmt.Fprintln(os.Stderr)
+		return strings.TrimRight(line, "\r\n"), err
+	}
+	first, err := ask(prompt)
+	if err != nil {
+		return "", err
+	}
+	again, err := ask("Again, to be sure: ")
+	if err != nil {
+		return "", err
+	}
+	if first != again {
+		return "", errors.New("the two passphrases don't match")
+	}
+	return first, nil
 }
 
 func backup(args []string) error {

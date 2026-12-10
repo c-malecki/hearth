@@ -1,5 +1,7 @@
-// The household and who is using this device. The pick is remembered in this browser only; it's
-// sent with every request (X-Hearth-Person) and decides the color "Show me" uses.
+// The household and who is using this device. In a client app the person is picked ("who's using
+// this?"), remembered in this browser and sent with every request (X-Hearth-Person). In the
+// dashboard it's the signed-in admin (the session store sets it). Either way it decides the color
+// "Show me" uses.
 import { defineStore } from 'pinia'
 import { computed, ref } from 'vue'
 import { api, setPerson } from '@/api/client'
@@ -22,7 +24,13 @@ export const usePeople = defineStore('people', () => {
   const meId = ref<number | null>(remembered())
   setPerson(meId.value)
 
-  const me = computed(() => all.value.find((p) => p.id === meId.value) ?? null)
+  /** The signed-in admin, in the dashboard (wins over the pick). */
+  const adminId = ref<number | null>(null)
+  const me = computed(() => all.value.find((p) => p.id === (adminId.value ?? meId.value)) ?? null)
+
+  function signedIn(id: number | null) {
+    adminId.value = id
+  }
 
   async function load() {
     all.value = await api.get<Person[]>('/people')
@@ -42,7 +50,7 @@ export const usePeople = defineStore('people', () => {
     }
   }
 
-  async function save(p: Partial<Person> & Pick<Person, 'name' | 'role' | 'color'>): Promise<Person> {
+  async function save(p: Partial<Person> & Pick<Person, 'name' | 'role' | 'color' | 'admin'>): Promise<Person> {
     const saved = p.id ? await api.put<Person>(`/people/${p.id}`, p) : await api.post<Person>('/people', p)
     await load()
     return saved
@@ -57,7 +65,10 @@ export const usePeople = defineStore('people', () => {
     return id ? all.value.find((p) => p.id === id) : undefined
   }
 
-  return { all, loaded, meId, me, load, pick, save, remove, byId }
+  /** People who can sign in to the dashboard. */
+  const admins = computed(() => all.value.filter((p) => p.admin && p.hasPassphrase))
+
+  return { all, loaded, meId, adminId, me, admins, load, pick, signedIn, save, remove, byId }
 })
 
 /** Colors offered for new people: distinct, and readable as LED colors. */

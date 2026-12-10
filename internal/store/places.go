@@ -8,17 +8,17 @@ import (
 	"hearth/internal/domain"
 )
 
-const placeCols = `id, parent_id, kind, name, aliases, icon, color, sort, view, cell_type, layout, geometry,
-	width, height, depth, photo_id, photo_fit, role, notes, template, verified_at, updated_at`
+const placeCols = `id, parent_id, kind, name, aliases, icon, color, sort, view, cell_type, layout, geometry, shapes,
+	width, height, depth, role, notes, template, verified_at, updated_at`
 
 func scanPlace(row interface{ Scan(...any) error }) (domain.Place, error) {
 	var p domain.Place
 	var aliases string
-	var layout, geometry, fit, verified sql.NullString
+	var layout, geometry, shapes, verified sql.NullString
 	var w, h, d sql.NullFloat64
 	var updated string
 	err := row.Scan(&p.ID, &p.ParentID, &p.Kind, &p.Name, &aliases, &p.Icon, &p.Color, &p.Sort, &p.View, &p.CellType,
-		&layout, &geometry, &w, &h, &d, &p.PhotoID, &fit, &p.Role, &p.Notes, &p.Template, &verified, &updated)
+		&layout, &geometry, &shapes, &w, &h, &d, &p.Role, &p.Notes, &p.Template, &verified, &updated)
 	if err != nil {
 		return p, err
 	}
@@ -32,16 +32,18 @@ func scanPlace(row interface{ Scan(...any) error }) (domain.Place, error) {
 		}
 	}
 	if geometry.Valid {
-		p.Geometry = json.RawMessage(geometry.String)
+		p.Geometry = &domain.Geometry{}
+		if err := json.Unmarshal([]byte(geometry.String), p.Geometry); err != nil {
+			return p, err
+		}
+	}
+	if shapes.Valid {
+		if err := json.Unmarshal([]byte(shapes.String), &p.Shapes); err != nil {
+			return p, err
+		}
 	}
 	if w.Valid || h.Valid || d.Valid {
 		p.Size = &domain.Size{W: w.Float64, H: h.Float64, D: d.Float64}
-	}
-	if fit.Valid {
-		p.PhotoFit = &domain.Fit{}
-		if err := json.Unmarshal([]byte(fit.String), p.PhotoFit); err != nil {
-			return p, err
-		}
 	}
 	if verified.Valid {
 		t := parseStamp(verified.String)
@@ -126,20 +128,22 @@ func (t *Tx) SavePlace(p *domain.Place) error {
 	if err != nil {
 		return err
 	}
-	var layout, fit any
+	var layout any
 	if p.Layout != nil {
 		if layout, err = jsonOrNil(p.Layout); err != nil {
 			return err
 		}
 	}
-	if p.PhotoFit != nil {
-		if fit, err = jsonOrNil(p.PhotoFit); err != nil {
+	var geometry, shapes any
+	if p.Geometry != nil {
+		if geometry, err = jsonOrNil(p.Geometry); err != nil {
 			return err
 		}
 	}
-	var geometry any
-	if len(p.Geometry) > 0 && string(p.Geometry) != "null" {
-		geometry = string(p.Geometry)
+	if len(p.Shapes) > 0 {
+		if shapes, err = jsonOrNil(p.Shapes); err != nil {
+			return err
+		}
 	}
 	var w, h, d any
 	if p.Size != nil {
@@ -150,14 +154,14 @@ func (t *Tx) SavePlace(p *domain.Place) error {
 		verified = stamp(*p.VerifiedAt)
 	}
 	args := []any{p.ParentID, p.Kind, p.Name, string(aliases), p.Icon, p.Color, p.Sort, p.View, p.CellType, layout,
-		geometry, w, h, d, p.PhotoID, fit, p.Role, p.Notes, p.Template, verified, stamp(t.now)}
+		geometry, shapes, w, h, d, p.Role, p.Notes, p.Template, verified, stamp(t.now)}
 	if p.ID == 0 {
 		p.ID, err = t.insert(`INSERT INTO places (parent_id, kind, name, aliases, icon, color, sort, view, cell_type,
-			layout, geometry, width, height, depth, photo_id, photo_fit, role, notes, template, verified_at, updated_at, created_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, append(args, stamp(t.now))...)
+			layout, geometry, shapes, width, height, depth, role, notes, template, verified_at, updated_at, created_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`, append(args, stamp(t.now))...)
 	} else {
 		err = t.changed(`UPDATE places SET parent_id = ?, kind = ?, name = ?, aliases = ?, icon = ?, color = ?, sort = ?,
-			view = ?, cell_type = ?, layout = ?, geometry = ?, width = ?, height = ?, depth = ?, photo_id = ?, photo_fit = ?,
+			view = ?, cell_type = ?, layout = ?, geometry = ?, shapes = ?, width = ?, height = ?, depth = ?,
 			role = ?, notes = ?, template = ?, verified_at = ?, updated_at = ? WHERE id = ?`, append(args, p.ID)...)
 	}
 	p.UpdatedAt = t.now
@@ -172,27 +176,4 @@ func (t *Tx) SetPlaceSort(id domain.ID, sort int) error {
 // DeletePlace removes a place and everything inside it.
 func (t *Tx) DeletePlace(id domain.ID) error {
 	return t.changed(`DELETE FROM places WHERE id = ?`, id)
-}
-
-// AddPhoto records a stored photo and returns its id.
-func (t *Tx) AddPhoto(width, height int) (domain.ID, error) {
-	return t.insert(`INSERT INTO photos (width, height, person_id, created_at) VALUES (?, ?, ?, ?)`,
-		width, height, t.actor.PersonID, stamp(t.now))
-}
-
-// Photo is a stored photo's size.
-type Photo struct {
-	ID     domain.ID `json:"id"`
-	Width  int       `json:"width"`
-	Height int       `json:"height"`
-}
-
-// GetPhoto loads a photo's record.
-func (t *Tx) GetPhoto(id domain.ID) (Photo, error) {
-	ph := Photo{ID: id}
-	err := t.queryRow(`SELECT width, height FROM photos WHERE id = ?`, id).Scan(&ph.Width, &ph.Height)
-	if errors.Is(err, sql.ErrNoRows) {
-		return ph, domain.ErrNotFound
-	}
-	return ph, err
 }

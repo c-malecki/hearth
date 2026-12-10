@@ -14,8 +14,19 @@ import (
 	"hearth/internal/store"
 )
 
-// testApp is an App on a fresh database with one person picked (sam).
+// testApp is an App on a fresh database with one person, Sam, the admin, picked.
 func testApp(t *testing.T) (*App, domain.Actor) {
+	t.Helper()
+	a, _ := testAppEmpty(t)
+	_, sam, err := a.Setup(context.Background(), "Sam", "#2563eb", "test passphrase")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return a, domain.Actor{PersonID: sam.ID}
+}
+
+// testAppEmpty is an App on a fresh database with nobody in it.
+func testAppEmpty(t *testing.T) (*App, string) {
 	t.Helper()
 	dir := t.TempDir()
 	db, err := store.Open(filepath.Join(dir, "hearth.db"))
@@ -27,11 +38,7 @@ func testApp(t *testing.T) (*App, domain.Actor) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	sam, err := a.SavePerson(context.Background(), domain.Actor{}, domain.Person{Name: "Sam", Color: "#2563eb"})
-	if err != nil {
-		t.Fatal(err)
-	}
-	return a, domain.Actor{PersonID: sam.ID}
+	return a, dir
 }
 
 func mustAdd(t *testing.T, a *App, who domain.Actor, np NewPlace) domain.Place {
@@ -296,7 +303,19 @@ func TestDemoHouse(t *testing.T) {
 	if hutch == nil || len(hutch.Aliases) != 1 || hutch.Aliases[0] != "pet pantry" {
 		t.Fatalf("hutch = %+v", hutch)
 	}
-	if got := childNames(t, a, 0); !same(got, []string{"Main floor", "Upstairs", "Basement", "Garage", "Yard"}) {
-		t.Errorf("levels = %q", got)
+	if got := childNames(t, a, 0); !same(got, []string{"House", "Garage", "Yard"}) {
+		t.Errorf("the top = %q", got)
+	}
+	// Every floor is drawn, with everything on it in its place (SeedDemo checks nothing moved).
+	for _, p := range all {
+		switch {
+		case p.Kind == domain.Level && (p.Geometry == nil || len(p.Shapes) == 0):
+			t.Errorf("%s has no plan", p.Name)
+		case (p.Kind == domain.Room || p.Kind == domain.Spot) && p.Geometry == nil:
+			t.Errorf("%s isn't drawn", p.Name)
+		}
+	}
+	if hutch.Geometry == nil || hutch.Geometry.Front != domain.Right || hutch.Geometry.W != 18 {
+		t.Errorf("the hutch stands at %+v, want 18 wide facing right", hutch.Geometry)
 	}
 }

@@ -1,7 +1,7 @@
 <script setup lang="ts">
-// Name, adult or kid, and a color. The color marks everything meant for this person, including the
-// LED jewel a "Show me" lights, so the swatches are colors LEDs show well.
-import { NButton, NInput, NRadioButton, NRadioGroup, useMessage } from 'naive-ui'
+// Name, adult or kid, admin or not, and a color. The color marks everything meant for this person,
+// including the LED jewel a "Show me" lights, so the swatches are colors LEDs show well.
+import { NButton, NCheckbox, NInput, NRadioButton, NRadioGroup, useMessage } from 'naive-ui'
 import { reactive, ref } from 'vue'
 import { errorText } from '@/api/client'
 import type { Person } from '@/api/types'
@@ -17,6 +17,7 @@ const form = reactive({
   name: props.person?.name ?? '',
   role: (props.person?.role ?? 'adult') as Person['role'],
   color: props.person?.color ?? personColors.find((c) => !used.has(c)) ?? personColors[0]!,
+  admin: props.person?.admin ?? false,
 })
 const busy = ref(false)
 const fieldError = ref<string | null>(null)
@@ -25,7 +26,11 @@ async function submit() {
   busy.value = true
   fieldError.value = null
   try {
-    const saved = await people.save({ id: props.person?.id ?? undefined, ...form })
+    const saved = await people.save({
+      id: props.person?.id ?? undefined,
+      ...form,
+      admin: form.role === 'adult' && form.admin,
+    })
     emit('saved', saved)
   } catch (e) {
     message.error(errorText(e))
@@ -47,6 +52,11 @@ async function submit() {
         <n-radio-button value="adult">Adult</n-radio-button>
         <n-radio-button value="kid">Kid</n-radio-button>
       </n-radio-group>
+    </div>
+    <div v-if="form.role === 'adult'" class="field">
+      <n-checkbox v-model:checked="form.admin">
+        Admin: signs in to this dashboard and changes the house, people and devices
+      </n-checkbox>
     </div>
     <div class="field">
       <span>Color</span>

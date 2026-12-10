@@ -34,12 +34,25 @@ type NewPlace struct {
 	Template string           `json:"template"`
 }
 
-// AddPlace adds a level, room, container or spot. Compartments come from containers' layouts.
+// AddPlace adds a building, level, room, container or spot. Compartments come from containers'
+// layouts.
 func (a *App) AddPlace(ctx context.Context, who domain.Actor, np NewPlace) (domain.Place, error) {
 	if who.PersonID == 0 {
 		return domain.Place{}, ErrNoPerson
 	}
-	p := domain.Place{ParentID: np.ParentID, Kind: np.Kind, Name: np.Name, Icon: np.Icon, Color: np.Color, Aliases: []string{}}
+	var p domain.Place
+	err := a.write(ctx, who, func(tx *store.Tx) (err error) {
+		p, err = addPlace(tx, np, nil)
+		return err
+	})
+	return p, err
+}
+
+// addPlace adds a place (and a container's compartments) in tx, drawn on the plan at geometry when
+// that isn't nil, and logs it.
+func addPlace(tx *store.Tx, np NewPlace, geometry *domain.Geometry) (domain.Place, error) {
+	p := domain.Place{ParentID: np.ParentID, Kind: np.Kind, Name: np.Name, Icon: np.Icon, Color: np.Color,
+		Aliases: []string{}, Geometry: geometry}
 	if p.Kind == domain.Compartment {
 		return p, domain.Invalid("kind", "compartments come from a container's layout: split the container instead")
 	}
@@ -63,27 +76,24 @@ func (a *App) AddPlace(ctx context.Context, who domain.Actor, np NewPlace) (doma
 	if err := p.Clean(); err != nil {
 		return p, err
 	}
-	err := a.write(ctx, who, func(tx *store.Tx) error {
-		if err := checkParent(tx, &p); err != nil {
-			return err
+	if err := checkParent(tx, &p); err != nil {
+		return p, err
+	}
+	siblings, err := tx.Children(p.ParentID)
+	if err != nil {
+		return p, err
+	}
+	p.Sort = len(siblings)
+	if err := tx.SavePlace(&p); err != nil {
+		return p, err
+	}
+	if p.Kind == domain.Container {
+		root, interiors := layout.Build(tpl.Root)
+		if _, err := applyLayout(tx, &p, root, interiors); err != nil {
+			return p, err
 		}
-		siblings, err := tx.Children(p.ParentID)
-		if err != nil {
-			return err
-		}
-		p.Sort = len(siblings)
-		if err := tx.SavePlace(&p); err != nil {
-			return err
-		}
-		if p.Kind == domain.Container {
-			root, interiors := layout.Build(tpl.Root)
-			if _, err := applyLayout(tx, &p, root, interiors); err != nil {
-				return err
-			}
-		}
-		_, err = tx.Log("place.added", "Added "+describe(tx, p), []domain.Ref{p.Ref(), domain.RefOf("place", p.ParentID)}, nil)
-		return err
-	})
+	}
+	_, err = tx.Log("place.added", "Added "+describe(tx, p), []domain.Ref{p.Ref(), domain.RefOf("place", p.ParentID)}, nil)
 	return p, err
 }
 
@@ -129,8 +139,6 @@ type PlaceChange struct {
 	Color    string           `json:"color"`
 	View     domain.View      `json:"view"`
 	Size     *domain.Size     `json:"size"`
-	PhotoID  domain.ID        `json:"photoId"`
-	PhotoFit *domain.Fit      `json:"photoFit"`
 	Role     domain.PlaceRole `json:"role"`
 	Notes    string           `json:"notes"`
 }
@@ -150,17 +158,12 @@ func (a *App) SavePlace(ctx context.Context, who domain.Actor, id domain.ID, ch 
 		}
 		old := p
 		p.Name, p.Aliases, p.Icon, p.Color, p.View, p.Size = ch.Name, ch.Aliases, ch.Icon, ch.Color, ch.View, ch.Size
-		p.PhotoID, p.PhotoFit, p.Role, p.Notes = ch.PhotoID, ch.PhotoFit, ch.Role, ch.Notes
+		p.Role, p.Notes = ch.Role, ch.Notes
 		if p.Aliases == nil {
 			p.Aliases = []string{}
 		}
 		if err := p.Clean(); err != nil {
 			return err
-		}
-		if p.PhotoID != 0 && p.PhotoID != old.PhotoID {
-			if _, err := tx.GetPhoto(p.PhotoID); err != nil {
-				return domain.Invalid("photoId", "that photo doesn't exist")
-			}
 		}
 		moved := ch.ParentID != old.ParentID
 		if moved {
@@ -185,6 +188,9 @@ func (a *App) SavePlace(ctx context.Context, who domain.Actor, id domain.ID, ch 
 				return err
 			}
 			p.Sort = len(siblings)
+			if err := offOtherPlans(tx, &p, old.ParentID); err != nil {
+				return err
+			}
 		}
 		if p.Kind == domain.Compartment && p.Name != old.Name {
 			if err := renameCompartment(tx, &p); err != nil {
@@ -204,6 +210,50 @@ func (a *App) SavePlace(ctx context.Context, who domain.Actor, id domain.ID, ch 
 		return err
 	})
 	return p, err
+}
+
+// levelOf is the level a place is on (the place itself when it's a level), or 0.
+func levelOf(tx *store.Tx, id domain.ID) (domain.ID, error) {
+	for id != 0 {
+		p, err := tx.Place(id)
+		if err != nil {
+			return 0, err
+		}
+		if p.Kind == domain.Level {
+			return p.ID, nil
+		}
+		id = p.ParentID
+	}
+	return 0, nil
+}
+
+// offOtherPlans takes p (and everything in it) off the floor plan when a move takes it to another
+// level: its shape was drawn on the old level's plan.
+func offOtherPlans(tx *store.Tx, p *domain.Place, oldParent domain.ID) error {
+	from, err := levelOf(tx, oldParent)
+	if err != nil {
+		return err
+	}
+	to, err := levelOf(tx, p.ParentID)
+	if err != nil || from == to {
+		return err
+	}
+	if p.Kind != domain.Level {
+		p.Geometry = nil
+	}
+	inside, err := tx.Descendants(p.ID)
+	if err != nil {
+		return err
+	}
+	for i := range inside {
+		if q := &inside[i]; q.Geometry != nil && q.Kind != domain.Level {
+			q.Geometry = nil
+			if err := tx.SavePlace(q); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // renameCompartment sets the compartment's own name on its leaf and re-applies the parent's layout,

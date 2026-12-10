@@ -1,23 +1,31 @@
 package domain
 
 import (
-	"encoding/json"
 	"fmt"
+	"math"
 	"strings"
 	"time"
 )
 
 // PlaceKind is what sort of place something is. Places form one tree:
 //
-//	level (a floor or an area: Main floor, Garage, Yard)
-//	└─ room (Kitchen) ─ spot (the cat bowl: a point on the floor plan)
-//	   └─ container (Hutch, Fridge, the car)
-//	      └─ compartment (a drawer, door or shelf, from the container's layout)
-//	         ├─ compartment (inside a door: its shelves, from the door's own layout)
-//	         └─ container (a bin sitting on a shelf; a box can also sit loose in a container)
+//	building (the house)
+//	└─ level (a floor: Main floor, Upstairs; or, at the top, an area: Garage, Yard)
+//	   ├─ room (Kitchen) ─ spot (the cat bowl: a point on the floor plan)
+//	   │  └─ container (Hutch, Fridge, the car)
+//	   └─ container, spot (on the floor plan but in no room: the garage's rack)
+//	      └─ …
+//
+// Below a container:
+//
+//	container
+//	└─ compartment (a drawer, door or shelf, from the container's layout)
+//	   ├─ compartment (inside a door: its shelves, from the door's own layout)
+//	   └─ container (a bin sitting on a shelf; a box can also sit loose in a container)
 type PlaceKind string
 
 const (
+	Building    PlaceKind = "building"
 	Level       PlaceKind = "level"
 	Room        PlaceKind = "room"
 	Container   PlaceKind = "container"
@@ -29,14 +37,16 @@ const (
 // parent "" means the top of the tree.
 func CanContain(parent, child PlaceKind) bool {
 	switch child {
-	case Level:
+	case Building:
 		return parent == ""
+	case Level:
+		return parent == "" || parent == Building
 	case Room:
 		return parent == Level
 	case Spot:
-		return parent == Room
+		return parent == Room || parent == Level
 	case Container:
-		return parent == Room || parent == Compartment || parent == Container
+		return parent == Room || parent == Level || parent == Compartment || parent == Container
 	case Compartment:
 		return parent == Container || parent == Compartment
 	}
@@ -103,13 +113,104 @@ type Size struct {
 	D float64 `json:"d"`
 }
 
-// Fit is where a container's front sits in its photo: a rectangle in fractions of the photo's
-// width and height, so the layout's grid can be drawn over the real cabinet.
-type Fit struct {
-	X float64 `json:"x"`
-	Y float64 `json:"y"`
-	W float64 `json:"w"`
-	H float64 `json:"h"`
+// Shape is a floor-plan shape: a rectangle or an ellipse (a circle when it's as wide as it's tall).
+type Shape string
+
+const (
+	Rect    Shape = "rect"
+	Ellipse Shape = "ellipse"
+)
+
+// Side is a side of a floor-plan shape, as seen on the plan (top is north on the page).
+type Side string
+
+const (
+	Bottom Side = "bottom"
+	Left   Side = "left"
+	Top    Side = "top"
+	Right  Side = "right"
+)
+
+// MaxPlan is the largest floor plan, in inches (200 feet).
+const MaxPlan = 2400
+
+// Geometry is where something is on its level's floor plan: a shape in the box X, Y (its top-left
+// corner), W wide and H tall, in inches from the plan's top-left corner. Shapes are never tilted,
+// so turning a container swaps W and H and moves its Front (the side its doors open toward).
+type Geometry struct {
+	Shape Shape   `json:"shape"`
+	X     float64 `json:"x"`
+	Y     float64 `json:"y"`
+	W     float64 `json:"w"`
+	H     float64 `json:"h"`
+	Front Side    `json:"front,omitempty"`
+}
+
+// Clean checks a geometry and rounds it to a tenth of an inch.
+func (g *Geometry) Clean(field string) error {
+	switch g.Shape {
+	case "":
+		g.Shape = Rect
+	case Rect, Ellipse:
+	default:
+		return Invalid(field, "the shape must be rect or ellipse")
+	}
+	switch g.Front {
+	case "", Bottom, Left, Top, Right:
+	default:
+		return Invalid(field, "the front must be bottom, left, top or right")
+	}
+	r := func(v float64) float64 { return math.Round(v*10) / 10 }
+	g.X, g.Y, g.W, g.H = r(g.X), r(g.Y), r(g.W), r(g.H)
+	if g.W < 1 || g.H < 1 || g.W > MaxPlan || g.H > MaxPlan {
+		return Invalid(field, "a shape is between 1 inch and 200 feet each way")
+	}
+	if g.X < -MaxPlan || g.Y < -MaxPlan || g.X > 2*MaxPlan || g.Y > 2*MaxPlan {
+		return Invalid(field, "that's too far off the plan")
+	}
+	return nil
+}
+
+// PlanShape is something drawn on a level's plan that isn't a place: stairs, a table, a wall.
+type PlanShape struct {
+	Key   string `json:"key"`
+	Label string `json:"label"`
+	Color string `json:"color"`
+	Geometry
+}
+
+// MaxPlanShapes is how many drawn shapes one level may have.
+const MaxPlanShapes = 200
+
+// CleanShapes checks a level's drawn shapes.
+func CleanShapes(in []PlanShape) ([]PlanShape, error) {
+	if len(in) > MaxPlanShapes {
+		return nil, Invalid("shapes", fmt.Sprintf("at most %d shapes on one plan", MaxPlanShapes))
+	}
+	out := make([]PlanShape, 0, len(in))
+	keys := map[string]bool{}
+	for _, s := range in {
+		s.Key = strings.TrimSpace(s.Key)
+		if s.Key == "" || len(s.Key) > 20 || keys[s.Key] {
+			return nil, Invalid("shapes", "every shape needs its own key")
+		}
+		keys[s.Key] = true
+		s.Label = strings.Join(strings.Fields(s.Label), " ")
+		if len([]rune(s.Label)) > 40 {
+			return nil, Invalid("shapes", "keep a shape's label to 40 characters")
+		}
+		if s.Color != "" {
+			var err error
+			if s.Color, err = CleanColor("shapes", s.Color); err != nil {
+				return nil, err
+			}
+		}
+		if err := s.Geometry.Clean("shapes"); err != nil {
+			return nil, err
+		}
+		out = append(out, s)
+	}
+	return out, nil
 }
 
 // PlaceRole marks a place's purpose for answers: "overstock" places hold spares, so "where is the
@@ -121,7 +222,7 @@ const (
 	OverstockPlace PlaceRole = "overstock"
 )
 
-// Place is any place in the house: a level, room, container, compartment or spot.
+// Place is any place in the house: a building, level, room, container, compartment or spot.
 type Place struct {
 	ID       ID        `json:"id"`
 	ParentID ID        `json:"parentId"`
@@ -136,10 +237,12 @@ type Place struct {
 	CellType CellType `json:"cellType,omitempty"` // a compartment's type (from its layout leaf)
 	Layout   *Cell    `json:"layout"`             // a container's (or a compartment's interior) split tree
 
-	Geometry json.RawMessage `json:"geometry,omitempty"` // floor-plan shape (rooms, containers, spots)
-	Size     *Size           `json:"size"`
-	PhotoID  ID              `json:"photoId"`
-	PhotoFit *Fit            `json:"photoFit"`
+	// Geometry is where a room, container or spot is on its level's plan; a level's is the plan's
+	// own bounds. Nil when it isn't on a plan (yet).
+	Geometry *Geometry `json:"geometry"`
+	// Shapes are a level's drawn shapes that aren't places.
+	Shapes []PlanShape `json:"shapes,omitempty"`
+	Size   *Size       `json:"size"`
 
 	Role       PlaceRole  `json:"role"`
 	Notes      string     `json:"notes"`
@@ -155,9 +258,9 @@ func (p *Place) Ref() Ref { return RefOf("place", p.ID) }
 // may have an empty name: it then gets an automatic one from its position.
 func (p *Place) Clean() error {
 	switch p.Kind {
-	case Level, Room, Container, Compartment, Spot:
+	case Building, Level, Room, Container, Compartment, Spot:
 	default:
-		return Invalid("kind", "must be level, room, container, compartment or spot")
+		return Invalid("kind", "must be building, level, room, container, compartment or spot")
 	}
 	if p.Kind == Compartment {
 		p.Name = strings.Join(strings.Fields(p.Name), " ")
@@ -200,14 +303,19 @@ func (p *Place) Clean() error {
 			p.Size = nil
 		}
 	}
-	if p.PhotoFit != nil {
-		f := p.PhotoFit
-		if f.W <= 0 || f.H <= 0 || f.X < 0 || f.Y < 0 || f.X+f.W > 1.0001 || f.Y+f.H > 1.0001 {
-			return Invalid("photoFit", "must be a rectangle inside the photo")
+	if p.Geometry != nil {
+		if p.Kind == Building || p.Kind == Compartment {
+			return Invalid("geometry", fmt.Sprintf("a %s isn't drawn on a floor plan", p.Kind))
+		}
+		if err := p.Geometry.Clean("geometry"); err != nil {
+			return err
 		}
 	}
-	if p.PhotoID == 0 {
-		p.PhotoFit = nil
+	if len(p.Shapes) > 0 && p.Kind != Level {
+		return Invalid("shapes", "only a level's plan has drawn shapes")
+	}
+	if p.Shapes, err = CleanShapes(p.Shapes); err != nil {
+		return err
 	}
 	switch p.Role {
 	case UsePlace, OverstockPlace:

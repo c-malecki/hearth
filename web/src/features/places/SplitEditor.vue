@@ -3,7 +3,7 @@
 // rows and columns, giving each part a type (drawer, door, shelf…) and dragging the dividers to the
 // right sizes. Changes stay here (with undo) until Save; the server then makes the compartments
 // match, keeping the contents of every part that survives.
-import { ArrowBackUp, ArrowForwardUp, Camera, Trash } from '@vicons/tabler'
+import { ArrowBackUp, ArrowForwardUp, Trash } from '@vicons/tabler'
 import {
   NButton,
   NButtonGroup,
@@ -13,7 +13,6 @@ import {
   NModal,
   NRadioButton,
   NRadioGroup,
-  NSlider,
   NTabPane,
   NTabs,
   useDialog,
@@ -21,9 +20,8 @@ import {
 } from 'naive-ui'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { errorText } from '@/api/client'
-import type { Cell, CellType, Fit, Place, Size, View } from '@/api/types'
-import { photoUrl, usePlaces } from '@/stores/places'
-import { uploadPhoto } from '@/utils/photo'
+import type { Cell, CellType, Place, Size, View } from '@/api/types'
+import { usePlaces } from '@/stores/places'
 import {
   at,
   cellTypes,
@@ -39,7 +37,6 @@ import {
   type Path,
 } from './layout'
 import LayoutView from './LayoutView.vue'
-import PhotoAlign from './PhotoAlign.vue'
 
 const props = defineProps<{ place: Place }>()
 const emit = defineEmits<{ close: [] }>()
@@ -54,14 +51,8 @@ const future = ref<Cell[]>([])
 const selected = ref<Path | null>(null)
 const size = ref<Size>({ w: props.place.size?.w || 36, h: props.place.size?.h || 36, d: props.place.size?.d || 0 })
 const view = ref<View>(props.place.view)
-const photoId = ref<number | null>(props.place.photoId)
-const fit = ref<Fit | null>(props.place.photoFit ? { ...props.place.photoFit } : null)
-const photoPx = ref<{ w: number; h: number } | null>(null)
-const opacity = ref(0.85)
 const tab = ref('part')
 const saving = ref(false)
-const uploading = ref(false)
-const fileInput = ref<HTMLInputElement | null>(null)
 
 const aspect = computed(() => (size.value.w > 0 && size.value.h > 0 ? size.value.w / size.value.h : 1))
 const names = computed(() => new Map(places.children(props.place.id).map((c) => [c.id, c.name])))
@@ -81,9 +72,7 @@ const dirty = computed(
     past.value.length > 0 ||
     view.value !== props.place.view ||
     size.value.w !== (props.place.size?.w || 36) ||
-    size.value.h !== (props.place.size?.h || 36) ||
-    photoId.value !== props.place.photoId ||
-    JSON.stringify(fit.value) !== JSON.stringify(props.place.photoFit),
+    size.value.h !== (props.place.size?.h || 36),
 )
 
 function change(next: Cell, select?: Path | null) {
@@ -164,37 +153,10 @@ function dragEnd() {
   dragBase = null
 }
 
-async function pickPhoto(e: Event) {
-  const file = (e.target as HTMLInputElement).files?.[0]
-  if (!file) return
-  uploading.value = true
-  try {
-    const ph = await uploadPhoto(file)
-    photoId.value = ph.id
-    photoPx.value = { w: ph.width, h: ph.height }
-    fit.value = null
-    tab.value = 'photo'
-  } catch (err) {
-    message.error(errorText(err))
-  } finally {
-    uploading.value = false
-    if (fileInput.value) fileInput.value.value = ''
-  }
-}
-function matchPhotoShape() {
-  if (!fit.value || !photoPx.value) return
-  const ratio = (fit.value.w * photoPx.value.w) / (fit.value.h * photoPx.value.h)
-  size.value = { ...size.value, h: Math.round((size.value.w / ratio) * 10) / 10 }
-}
-
 async function save() {
   saving.value = true
   try {
     const res = await places.saveLayout(props.place.id, { layout: tree.value, view: view.value, size: size.value })
-    if (photoId.value !== props.place.photoId || JSON.stringify(fit.value) !== JSON.stringify(props.place.photoFit)) {
-      const fresh = places.get(props.place.id) ?? res.place
-      await places.save(props.place.id, { ...places.changeOf(fresh), photoId: photoId.value, photoFit: fit.value })
-    }
     const n = storageCount(res.place.layout)
     message.success(
       `Saved ${n} compartment${n === 1 ? '' : 's'}` +
@@ -271,21 +233,10 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keys, true))
     </template>
     <div class="body">
       <div class="canvas" @click.self="selected = null">
-        <photo-align
-          v-if="tab === 'photo' && photoId"
-          v-model:fit="fit"
-          :url="photoUrl(photoId)!"
-          :root="tree"
-          @size="(w, h) => (photoPx = { w, h })"
-        />
         <layout-view
-          v-else
           :root="tree"
           :aspect="aspect"
           :view="view"
-          :photo-url="photoUrl(photoId)"
-          :fit="fit"
-          :photo-opacity="opacity"
           :names="names"
           :interiors="interiors"
           :selected="selected"
@@ -393,39 +344,6 @@ onBeforeUnmount(() => window.removeEventListener('keydown', keys, true))
                 </n-radio-group>
                 <p class="faint small">Above suits chest freezers, trays and drawer organizers.</p>
               </div>
-            </div>
-          </n-tab-pane>
-          <n-tab-pane name="photo" tab="Photo">
-            <div class="stack">
-              <input
-                ref="fileInput"
-                type="file"
-                accept="image/*"
-                capture="environment"
-                class="sr-only"
-                @change="pickPhoto"
-              />
-              <n-button :loading="uploading" @click="fileInput?.click()">
-                <template #icon><n-icon :component="Camera" /></template>
-                {{ photoId ? 'Replace the photo' : 'Take or choose a photo' }}
-              </n-button>
-              <template v-if="photoId">
-                <p class="faint small">Drag the box (and its corners) onto the front of the real thing.</p>
-                <n-button size="small" :disabled="!fit || !photoPx" @click="matchPhotoShape">
-                  Match the photo's shape
-                </n-button>
-                <div class="field">
-                  <span>Photo strength on the layout</span>
-                  <n-slider v-model:value="opacity" :min="0.2" :max="1" :step="0.05" />
-                </div>
-                <n-button size="small" quaternary type="error" @click="((photoId = null), (fit = null))">
-                  Remove the photo
-                </n-button>
-              </template>
-              <p v-else class="faint small">
-                A photo of the real front makes the layout look like the actual cabinet, which helps everyone
-                (especially kids) see which drawer is meant.
-              </p>
             </div>
           </n-tab-pane>
         </n-tabs>

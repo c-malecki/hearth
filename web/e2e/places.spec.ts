@@ -1,50 +1,76 @@
-// Places and the container editor (M2), at desktop size, against the demo house.
-import { expect, test, type Page } from '@playwright/test'
-import { openAs } from './helpers'
+// The House view (map + inventory windows) and the container editor, at desktop size, against the
+// demo house.
+import { expect, test } from '@playwright/test'
+import { find, signIn, window } from './helpers'
 
-/** Open a place by clicking its name in the tree (the first match). */
-async function openInTree(page: Page, name: string) {
-  await page
-    .locator('aside .tree a', { hasText: new RegExp(`^\\S*\\s*${name}$`) })
-    .first()
-    .click()
-  await expect(page.getByRole('heading', { level: 1, name })).toBeVisible()
-}
+test('drilling from the floor into a shelf without losing the map', async ({ page }) => {
+  await signIn(page)
+  await expect(page.getByRole('tab', { name: 'Main floor', selected: true })).toBeVisible()
+  const map = page.locator('.stage svg')
 
-test('browsing the demo house down to a shelf inside a door', async ({ page }) => {
-  await openAs(page, '/places')
-  await openInTree(page, 'Hutch')
-  await expect(page.getByText('also “pet pantry”')).toBeVisible()
-  const front = page.locator('.frame').first()
+  // A room on the map: the camera moves to it, the map stays, its card opens.
+  await map.locator('.item[data-name="Kitchen"]').click({ position: { x: 60, y: 80 } })
+  await expect(window(page, 'Kitchen')).toBeVisible()
+  await expect(map.locator('.item[data-name="Living room"]')).toHaveClass(/\bdim\b/)
+  await expect(map.locator('.item[data-name="Kitchen"]')).not.toHaveClass(/\bdim\b/)
+
+  // A container: its window opens beside the room, and it glows on the map.
+  await map.locator('.item[data-name="Hutch"]').click()
+  const hutch = window(page, 'Hutch')
+  await expect(hutch).toContainText('also “pet pantry”')
+  await expect(map.locator('.item.glow[data-name="Hutch"]')).toBeVisible()
   for (const name of ['Left drawer', 'Right drawer', 'Left door', 'Right door']) {
-    await expect(front.getByRole('button', { name })).toBeVisible()
+    await expect(hutch.getByRole('button', { name })).toBeVisible()
   }
-  await front.getByRole('button', { name: 'Left door' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Left door' })).toBeVisible()
-  // Shown glowing in its hutch, and its own shelves inside.
-  await expect(page.locator('.cell.glow')).toHaveCount(1)
-  await expect(page.getByRole('button', { name: 'Top shelf' })).toBeVisible()
-  await expect(page.getByRole('button', { name: 'Bottom shelf' })).toBeVisible()
+
+  // A compartment: a second window, lit in the first one.
+  await hutch.getByRole('button', { name: 'Left door' }).click()
+  await expect(window(page, 'Left door').getByRole('button', { name: 'Top shelf' })).toBeVisible()
+  await expect(hutch.locator('.cell.glow')).toHaveCount(1)
+  await expect(page.getByRole('navigation', { name: 'You are here' })).toContainText('Kitchen')
+  await expect(map).toBeVisible()
+
+  // Esc closes the newest window; Back goes back a step.
+  await page.keyboard.press('Escape')
+  await expect(window(page, 'Left door')).toHaveCount(0)
+  await expect(hutch).toBeVisible()
+  await page.goBack()
+  await expect(window(page, 'Hutch')).toHaveCount(0)
+  await expect(window(page, 'Kitchen')).toBeVisible()
+})
+
+test('quick search and the places drawer', async ({ page }) => {
+  await signIn(page)
+  await find(page, 'pet pantry', 'Hutch')
+  await expect(page.locator('.stage svg .item.glow[data-name="Hutch"]')).toBeVisible()
+
+  await page.keyboard.press('t')
+  const drawer = page.locator('.n-drawer')
+  await expect(drawer.getByText('All places')).toBeVisible()
+  await drawer.locator('.tree a[data-kind="room"]', { hasText: 'Shed' }).click()
+  await expect(drawer).toBeHidden()
+  await expect(page.getByRole('tab', { name: 'Yard', selected: true })).toBeVisible()
+  await expect(window(page, 'Shed')).toBeVisible()
 })
 
 test('building a container and splitting a shelf into bins', async ({ page }) => {
-  await openAs(page, '/places')
-  await openInTree(page, 'Kitchen')
-  await page.getByRole('button', { name: 'Container' }).click()
+  await signIn(page)
+  await find(page, 'Kitchen')
+  await window(page, 'Kitchen').getByRole('button', { name: 'Container' }).click()
   await page.getByRole('radio', { name: /Shelves/ }).click()
   await page.getByPlaceholder('e.g. Hutch').fill('Spice rack')
   await page.getByRole('button', { name: 'Add', exact: true }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Spice rack' })).toBeVisible()
-  await expect(page.locator('.head').getByText('5 compartments')).toBeVisible()
+  const rack = window(page, 'Spice rack')
+  await expect(rack).toContainText('5 compartments')
 
-  await page.getByRole('button', { name: 'Edit layout' }).click()
+  await rack.getByRole('button', { name: 'Spice rack: more' }).click()
+  await page.getByText('Edit layout').click()
   const editor = page.locator('.n-card.editor')
   await editor.locator('.cell').first().click()
   await editor.getByRole('button', { name: '3', exact: true }).last().click() // columns: 3
   await expect(editor.getByText('7 compartments')).toBeVisible()
   await editor.locator('.cell').first().click()
   await editor.getByRole('button', { name: 'Bin', exact: true }).click()
-  // Undo and redo the type change.
   await editor.getByRole('button', { name: 'Undo' }).click()
   await expect(editor.locator('.cell').first()).toHaveClass(/t-shelf/)
   await editor.getByRole('button', { name: 'Redo' }).click()
@@ -52,63 +78,38 @@ test('building a container and splitting a shelf into bins', async ({ page }) =>
   await editor.getByRole('button', { name: 'Save' }).click()
   await expect(editor).toBeHidden()
 
-  await expect(page.locator('.head').getByText('7 compartments')).toBeVisible()
-  await expect(page.locator('.comp-list')).toContainText('Bin')
-  await expect(page.locator('.comp-list')).toContainText('Bottom shelf')
+  await expect(rack).toContainText('7 compartments')
+  await expect(rack.getByRole('button', { name: 'Bottom shelf' })).toBeVisible()
 })
 
 test('renaming a compartment, then back to its automatic name', async ({ page }) => {
-  await openAs(page, '/places')
-  await openInTree(page, 'Hutch')
-  await page.locator('.frame').first().getByRole('button', { name: 'Right drawer' }).click()
-  await page.getByRole('button', { name: 'Edit details' }).click()
+  await signIn(page)
+  await find(page, 'Hutch')
+  await window(page, 'Hutch').getByRole('button', { name: 'Right drawer' }).click()
+  const drawer = window(page, 'Right drawer')
+  await drawer.getByRole('button', { name: 'Right drawer: more' }).click()
+  await page.getByText('Edit details').click()
   const dialog = page.getByRole('dialog').filter({ hasText: 'Other names' })
   await dialog.getByPlaceholder('Leave empty for the automatic name').fill('Treats drawer')
   await dialog.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Treats drawer' })).toBeVisible()
-  // The other drawer is now the only one without a name of its own.
-  await expect(page.locator('aside .tree.top')).toContainText('Treats drawer')
+  await expect(window(page, 'Treats drawer')).toBeVisible()
+  await expect(window(page, 'Hutch').getByRole('button', { name: 'Treats drawer' })).toBeVisible()
 
-  await page.getByRole('button', { name: 'Edit details' }).click()
+  await window(page, 'Treats drawer').getByRole('button', { name: 'Treats drawer: more' }).click()
+  await page.getByText('Edit details').click()
   await dialog.getByPlaceholder('Leave empty for the automatic name').fill('')
   await dialog.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Right drawer' })).toBeVisible()
-})
-
-test('lining a photo up with a container', async ({ page }) => {
-  await openAs(page, '/places')
-  await openInTree(page, 'Pantry')
-  // A photo made in the browser: a brown cabinet with a lighter front.
-  const png = await page.evaluate(() => {
-    const c = document.createElement('canvas')
-    c.width = 400
-    c.height = 600
-    const g = c.getContext('2d')!
-    g.fillStyle = '#5b4636'
-    g.fillRect(0, 0, 400, 600)
-    g.fillStyle = '#c8a27a'
-    g.fillRect(60, 50, 280, 500)
-    return c.toDataURL('image/png').split(',')[1]!
-  })
-  await page.getByRole('button', { name: 'Edit layout' }).click()
-  const editor = page.locator('.n-card.editor')
-  await editor.locator('.n-tabs-tab', { hasText: 'Photo' }).click()
-  await editor
-    .locator('input[type=file]')
-    .setInputFiles({ name: 'pantry.png', mimeType: 'image/png', buffer: Buffer.from(png, 'base64') })
-  await expect(editor.locator('.align img')).toBeVisible()
-  await expect(editor.locator('.fit .grip')).toHaveCount(4)
-  await editor.getByRole('button', { name: 'Save' }).click()
-  await expect(editor).toBeHidden()
-  await expect(page.locator('.frame img.bg').first()).toBeVisible()
+  await expect(window(page, 'Right drawer')).toBeVisible()
 })
 
 test('removing a room asks before removing what is in it', async ({ page }) => {
-  await openAs(page, '/places')
-  await openInTree(page, 'Shed')
-  await page.getByRole('button', { name: 'Remove' }).click()
+  await signIn(page)
+  await find(page, 'Shed')
+  await window(page, 'Shed').getByRole('button', { name: 'Shed: more' }).click()
+  await page.getByText('Remove', { exact: true }).click()
   await page.getByRole('button', { name: 'Remove', exact: true }).last().click()
   await expect(page.getByText(/Shed has \d+ places? inside it/)).toBeVisible()
   await page.getByRole('button', { name: 'Remove everything' }).click()
-  await expect(page.locator('aside .tree.top')).not.toContainText('Shed')
+  await expect(window(page, 'Yard')).toBeVisible()
+  await expect(window(page, 'Yard')).not.toContainText('Shed')
 })

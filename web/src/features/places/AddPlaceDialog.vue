@@ -1,5 +1,5 @@
 <script setup lang="ts">
-// Adding a level, room, container (from a template) or spot inside a place.
+// Adding a building, level (a floor or an area), room, container (from a template) or spot.
 import { NButton, NInput, NModal, useMessage } from 'naive-ui'
 import { computed, ref } from 'vue'
 import { errorText } from '@/api/client'
@@ -18,12 +18,18 @@ const template = ref('blank')
 const busy = ref(false)
 
 const suggestions: Partial<Record<PlaceKind, string[]>> = {
-  level: ['Main floor', 'Upstairs', 'Basement', 'Garage', 'Yard'],
+  building: ['House', 'Garage', 'Shed'],
+  level: ['Main floor', 'Upstairs', 'Basement', 'Attic', 'Garage', 'Yard'],
   room: ['Kitchen', 'Living room', 'Bathroom', 'Bedroom', 'Hall closet', 'Laundry', 'Office'],
   spot: ['Cat bowl', 'Front door', 'Laundry hamper', 'Shoe rack'],
 }
 const title = computed(() => {
-  const k = kindLabels[props.kind].toLowerCase()
+  const k =
+    props.kind === 'level'
+      ? props.parent?.kind === 'building'
+        ? 'floor'
+        : 'area'
+      : kindLabels[props.kind].toLowerCase()
   return props.parent ? `Add a ${k} in ${props.parent.name}` : `Add a ${k}`
 })
 

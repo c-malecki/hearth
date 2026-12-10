@@ -1,21 +1,28 @@
-// Phone-sized checks (390px wide).
+// Phone-sized checks (390px wide). The dashboard is for PCs and laptops, but stays usable in a
+// narrow window; the real phone checks come with the client apps (cut 2).
 import { expect, test } from '@playwright/test'
-import { openAs } from './helpers'
+import { find, signIn, window } from './helpers'
 
-test('the app fits a phone screen', async ({ page }) => {
-  await openAs(page, '/', 'Kid B')
-  await expect(page.getByRole('heading', { name: 'Hi, Kid B' })).toBeVisible()
-  const width = await page.evaluate(() => document.documentElement.scrollWidth)
-  expect(width).toBeLessThanOrEqual(390)
+const fits = async (page: import('@playwright/test').Page) =>
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390)
+
+test('the landing and sign-in pages fit a phone', async ({ page }) => {
+  await page.goto('/')
+  await expect(page.getByRole('heading', { name: 'Hearth', level: 1 })).toBeVisible()
+  await fits(page)
+  await page.goto('/admin')
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible()
+  await fits(page)
 })
 
-test('places on a phone: the tree, then a place, then back', async ({ page }) => {
-  await openAs(page, '/places', 'Robin')
-  await page.locator('.tree a', { hasText: 'Hutch' }).first().click()
-  await expect(page.getByRole('heading', { level: 1, name: 'Hutch' })).toBeVisible()
-  await expect(page.locator('aside')).toBeHidden()
-  const width = await page.evaluate(() => document.documentElement.scrollWidth)
-  expect(width).toBeLessThanOrEqual(390)
-  await page.getByRole('link', { name: 'All places' }).click()
-  await expect(page.locator('.tree.top')).toBeVisible()
+test('the house in a narrow window: the map, then the newest window under it', async ({ page }) => {
+  await signIn(page, '/admin/house')
+  await expect(page.locator('.stage svg')).toBeVisible()
+  await find(page, 'Hutch')
+  await window(page, 'Hutch').getByRole('button', { name: 'Left door' }).click()
+  await expect(window(page, 'Left door')).toBeVisible()
+  // Earlier windows squeeze into tabs.
+  await expect(page.locator('.dock .squeezed[data-place="Hutch"]')).toBeVisible()
+  await expect(page.locator('.stage svg')).toBeVisible()
+  await fits(page)
 })

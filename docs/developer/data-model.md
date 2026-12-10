@@ -1,18 +1,36 @@
 # Data model
 
-All data is in one SQLite file (`data/hearth.db`), with photos in `data/photos/`. The schema is in
+All data is in one SQLite file (`data/hearth.db`). The schema is in
 `internal/store/migrations/`. Timestamps are UTC RFC 3339, to the second.
 
 ## People
 
-`persons`: name (unique, ignoring case), role (`adult` or `kid`, which picks the interface) and
-color (`#rrggbb`). The color marks everything meant for that person, including the LED jewel that
-a "Show me" lights.
+`persons` has:
+- name (unique, ignoring case);
+- role (`adult` or `kid`, which picks the interface);
+- color (`#rrggbb`), which marks everything meant for that person, including the LED jewel that a
+  "Show me" lights;
+- `admin` (adults only): signs in to the dashboard and changes the house's structure;
+- `pass_hash`: the admin's passphrase as `pbkdf2-sha256$<iterations>$<salt>$<hash>` (never sent
+  out; the API shows `hasPassphrase` instead).
+
+Rules:
+- the last admin can't be removed or stop being an admin;
+- someone who stops being an admin loses their passphrase and sessions.
+
+`sessions` holds the signed-in dashboards:
+- the SHA-256 of the cookie's token (the token itself isn't stored);
+- the person;
+- when it was created and last used;
+- when it expires (30 days after its last use).
+
+Changing a passphrase ends that person's other sessions.
 
 ## The event log
 
 `events`: when, who (`person_id`, NULL for the system or a device), a type (`place.added`,
-`place.layout`, `person.saved`, …), a one-line summary and optional JSON data.
+`place.layout`, `person.saved`, `admin.signin`, …), a one-line summary and optional JSON data.
+Passphrases and tokens are never in events.
 
 `event_refs`: what each event was about, as refs (`place:12`, `person:3`). `GET /events?ref=place:12`
 is a place's history.
@@ -26,11 +44,15 @@ One table, `places`, holds the whole house as a tree (`parent_id`):
 
 | Kind | May sit in | Example |
 |---|---|---|
-| `level` | nothing (the top) | Main floor, Garage, Yard |
+| `building` | nothing (the top) | House |
+| `level` | a building (a floor), or nothing (an area) | Main floor, Upstairs; Garage, Yard |
 | `room` | a level | Kitchen |
-| `spot` | a room | Cat bowl (a point on the floor plan) |
-| `container` | a room, a compartment, or another container | Hutch, Fridge, a bin on a shelf, the car |
+| `spot` | a room or a level | Cat bowl (a point on the floor plan) |
+| `container` | a room, a level, a compartment, or another container | Hutch, Fridge, a bin on a shelf, the car |
 | `compartment` | a container or a compartment | Left drawer; a shelf inside the left door |
+
+A container or spot sits right on a level when it's on the floor plan but in no room, like the car
+in a garage with no rooms drawn.
 
 Compartments are never added directly. They come from **layouts**.
 
@@ -77,6 +99,38 @@ three fridges, chest freezer, kitchen wall, closet, cube shelf, pegboard, toolbo
 template leaf can carry an **interior** (the hutch's doors open onto two shelves each), which
 becomes that compartment's own layout.
 
+### Floor plans
+
+Every level can have a floor plan. Everything on it is measured in inches from the plan's top-left
+corner, and nothing is ever tilted.
+
+- **The level's `geometry`** is the plan's bounds: `{shape: "rect", x: 0, y: 0, w, h}`.
+- **A room's, container's or spot's `geometry`** is its shape on its level's plan:
+  - `{shape: "rect" | "ellipse", x, y, w, h}`;
+  - for a container, also `front` (`bottom`, `left`, `top`, `right`), the side its doors open
+    toward.
+
+  Turning a container a quarter turn swaps `w` and `h` and moves the front on (`geom.Turn`).
+- **The level's `shapes`** are drawn things that aren't places (stairs, a table, a doorway): each a
+  geometry plus `key`, `label` and `color`.
+- **Only floor-standing places are drawn.** A bin on a shelf isn't drawn, and neither are buildings
+  or compartments.
+
+**Saving a plan** (`app.SavePlan`, `PUT /places/{level}/plan`) is one write for a whole editing
+session:
+1. It saves the bounds and shapes.
+2. It saves the geometry of the places listed. `null` takes a place off the plan, but it stays in
+   the house.
+3. It adds new rooms, then new containers and spots, each straight into the drawn room it stands in.
+4. **Every container and spot then belongs to the drawn room its middle is in** (`geom.RoomUnder`;
+   where drawn rooms overlap, the smallest wins). Dragging the hutch into the dining room on the
+   plan moves it there, with everything in it. Outside every drawn room, it stands on the level
+   itself, unless its room isn't drawn yet: then it stays in that room.
+5. It logs one `place.plan` event that names what moved.
+
+**Moving a place to another level** (through the tree, not the plan) takes it and everything in it
+off the plan, because its shape was drawn on the old level.
+
 ### Other place columns
 
 | Column | Meaning |
@@ -86,15 +140,6 @@ becomes that compartment's own layout.
 | `view` | `front` or `top`: how the layout is seen (a chest freezer and a tray are seen from above) |
 | `cell_type` | A compartment's type, copied from its leaf |
 | `width`, `height`, `depth` | Inches. A container's width and height give its front's shape. |
-| `photo_id`, `photo_fit` | A photo of the real thing, and where the front sits in it (`{x, y, w, h}`, fractions of the photo), so the layout is drawn over the real cabinet |
 | `role` | `overstock` for places that hold spares (answers mention them after the place in use) |
-| `geometry` | Its shape on the floor plan (M5) |
 | `template` | The template it started from |
 | `verified_at` | When someone last confirmed its contents (M3) |
-
-## Photos
-
-`photos` records each stored photo's size and who added it. The files are `data/photos/<id>.jpg`
-(at most 2400 px) and `<id>-thumb.jpg` (480 px). Every photo is re-encoded on the server, which drops
-the camera's metadata, such as where the photo was taken. The browser turns photos the right way up
-and shrinks them before uploading.

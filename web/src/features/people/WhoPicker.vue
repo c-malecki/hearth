@@ -1,23 +1,18 @@
 <script setup lang="ts">
-// "Who's using this?": shown until someone is picked on this device. A brand-new household adds
-// its first person here.
-import { NButton, NModal } from 'naive-ui'
-import { ref } from 'vue'
+// "Who's using this?": shown in client apps until someone is picked on this device. People are
+// added on the admin dashboard, so an empty household points there.
+import { NModal } from 'naive-ui'
 import PersonDot from '@/components/PersonDot.vue'
 import { usePeople } from '@/stores/people'
-import PersonForm from './PersonForm.vue'
 
 const people = usePeople()
-const adding = ref(false)
 </script>
 
 <template>
   <n-modal
     :show="true"
     preset="card"
-    :title="
-      people.all.length && !adding ? 'Who\'s using this?' : people.all.length ? 'Add someone' : 'Welcome to Hearth'
-    "
+    :title="people.all.length ? 'Who\'s using this?' : 'Welcome to Hearth'"
     :closable="false"
     :mask-closable="false"
     :close-on-esc="false"
@@ -25,7 +20,7 @@ const adding = ref(false)
     style="width: min(560px, calc(100vw - 32px))"
   >
     <div class="who">
-      <template v-if="people.all.length && !adding">
+      <template v-if="people.all.length">
         <p class="muted small">Hearth marks things for you in your color. You can switch any time.</p>
         <div class="people">
           <button v-for="p in people.all" :key="p.id!" class="person" @click="people.pick(p.id!)">
@@ -34,19 +29,10 @@ const adding = ref(false)
             <span class="faint small">{{ p.role === 'kid' ? 'Kid' : 'Adult' }}</span>
           </button>
         </div>
-        <n-button quaternary size="small" @click="adding = true">Someone else…</n-button>
       </template>
-      <template v-else>
-        <p v-if="!people.all.length" class="muted small">
-          Start with yourself. You can add the rest of the household after.
-        </p>
-        <person-form
-          :submit-label="people.all.length ? 'Add' : 'Start'"
-          @saved="(p) => people.pick(p.id!)"
-          @cancel="adding = false"
-        />
-        <n-button v-if="people.all.length" quaternary size="small" @click="adding = false">Back</n-button>
-      </template>
+      <p v-else class="muted">
+        Nobody's in the household yet. Set Hearth up on the <a href="/admin">admin dashboard</a> first.
+      </p>
     </div>
   </n-modal>
 </template>

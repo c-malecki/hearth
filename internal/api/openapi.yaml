@@ -4,8 +4,17 @@ info:
   version: "1"
   description: |
     Hearth's hub API. Every change (POST, PUT, DELETE) must send the header `X-Hearth-Client`.
-    `X-Hearth-Person` is the id of the person picked on the device ("who's using this?"); most
-    changes need it. Errors look like `{"error": {"code", "message", "field"?}}`.
+
+    Who's calling, by access level:
+    - **open**: anyone (reads, the stream, signing in);
+    - **adult**: an adult picked in a client app (`X-Hearth-Person`, the person's id), or an admin
+      signed in to the dashboard (items, photos);
+    - **admin**: an admin signed in to the dashboard (the `hearth_admin` session cookie): places,
+      layouts, people, devices.
+
+    Errors look like `{"error": {"code", "message", "field"?}}`. Codes for who's calling:
+    `who` (pick a person, 401), `signin` (sign in to the dashboard, 401), `not_admin` and
+    `not_adult` (403), `passphrase` (wrong passphrase, 401), `locked` (too many tries, 429).
 servers:
   - url: /api/v1
 paths:
@@ -32,6 +41,58 @@ paths:
           content:
             text/event-stream:
               schema: { $ref: "#/components/schemas/LiveMessage" }
+  /admin/session:
+    get:
+      summary: Who's signed in to the dashboard in this browser (open; 401 signin when nobody)
+      responses:
+        "200":
+          description: The signed-in admin
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+    post:
+      summary: Sign in to the dashboard (open); sets the hearth_admin cookie
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [personId, passphrase]
+              properties:
+                personId: { type: integer }
+                passphrase: { type: string }
+      responses:
+        "200":
+          description: Signed in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+    delete:
+      summary: Sign out (open); removes the cookie
+      responses:
+        "204": { description: Signed out }
+  /admin/setup:
+    post:
+      summary: Make the first admin and sign them in (open, but only from the hub itself and only once)
+      description: |
+        Works while nobody can sign in yet (Status.setupNeeded) and only from a browser on the
+        computer Hearth runs on (Status.onHub). Someone already called `name` becomes the admin.
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, passphrase]
+              properties:
+                name: { type: string }
+                color: { type: string }
+                passphrase: { type: string, minLength: 8 }
+      responses:
+        "201":
+          description: Set up and signed in
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
   /people:
     get:
       summary: Everyone in the household
@@ -42,7 +103,7 @@ paths:
             application/json:
               schema: { type: array, items: { $ref: "#/components/schemas/Person" } }
     post:
-      summary: Add a person (anyone may add the first one)
+      summary: Add a person (admin)
       requestBody:
         content:
           application/json:
@@ -55,7 +116,7 @@ paths:
               schema: { $ref: "#/components/schemas/Person" }
   /people/{id}:
     put:
-      summary: Change a person
+      summary: Change a person (admin). The last admin can't stop being one.
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
       requestBody:
@@ -69,11 +130,26 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Person" }
     delete:
-      summary: Remove a person
+      summary: Remove a person (admin). The last admin can't be removed.
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
       responses:
         "204": { description: Removed }
+  /people/{id}/passphrase:
+    put:
+      summary: Set an admin's passphrase (admin); ends their other sessions
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [passphrase]
+              properties:
+                passphrase: { type: string, minLength: 8 }
+      responses:
+        "204": { description: Set }
   /events:
     get:
       summary: The event log, newest first
@@ -98,7 +174,7 @@ paths:
             application/json:
               schema: { type: array, items: { $ref: "#/components/schemas/Place" } }
     post:
-      summary: Add a level, room, container (from a template) or spot
+      summary: Add a level, room, container (from a template) or spot (admin)
       requestBody:
         content:
           application/json:
@@ -111,7 +187,7 @@ paths:
               schema: { $ref: "#/components/schemas/Place" }
   /places/order:
     put:
-      summary: Put a place's children (not compartments) in order
+      summary: Put a place's children (not compartments) in order (admin)
       requestBody:
         content:
           application/json:
@@ -125,7 +201,7 @@ paths:
         "204": { description: Reordered }
   /places/{id}:
     put:
-      summary: Change a place (a different parentId moves it)
+      summary: Change a place (a different parentId moves it) (admin)
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
       requestBody:
@@ -139,7 +215,7 @@ paths:
             application/json:
               schema: { $ref: "#/components/schemas/Place" }
     delete:
-      summary: Remove a place (with withContents=true when things are inside it)
+      summary: Remove a place (with withContents=true when things are inside it) (admin)
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
         - { name: withContents, in: query, schema: { type: boolean } }
@@ -148,7 +224,7 @@ paths:
         "409": { description: It has places inside; the message says how many }
   /places/{id}/layout:
     put:
-      summary: Give a container (or compartment) a new layout; compartments follow it
+      summary: Give a container (or compartment) a new layout; compartments follow it (admin)
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
       requestBody:
@@ -163,7 +239,7 @@ paths:
               schema: { $ref: "#/components/schemas/LayoutResult" }
   /places/{id}/template:
     post:
-      summary: Replace a container's layout with a template's
+      summary: Replace a container's layout with a template's (admin)
       parameters:
         - { name: id, in: path, required: true, schema: { type: integer } }
       requestBody:
@@ -180,6 +256,25 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/LayoutResult" }
+  /places/{id}/plan:
+    put:
+      summary: Save a level's floor plan (admin)
+      description: |
+        The plan's bounds, its drawn shapes that aren't places, and the shapes of rooms,
+        containers and spots on the level (new ones are added). Containers and spots then belong
+        to the drawn room their middle is in. Places not listed keep their shapes.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PlanChange" }
+      responses:
+        "200":
+          description: What the save did
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/PlanResult" }
   /templates:
     get:
       summary: Ready-made containers
@@ -189,52 +284,32 @@ paths:
           content:
             application/json:
               schema: { type: array, items: { $ref: "#/components/schemas/Template" } }
-  /photos:
-    post:
-      summary: Store a photo (multipart form field "photo")
-      requestBody:
-        content:
-          multipart/form-data:
-            schema:
-              type: object
-              required: [photo]
-              properties:
-                photo: { type: string, format: binary }
-      responses:
-        "201":
-          description: Stored
-          content:
-            application/json:
-              schema: { $ref: "#/components/schemas/Photo" }
-  /photos/{id}:
-    get:
-      summary: A stored photo as JPEG (size=thumb for the small one)
-      parameters:
-        - { name: id, in: path, required: true, schema: { type: integer } }
-        - { name: size, in: query, schema: { type: string, enum: [thumb] } }
-      responses:
-        "200":
-          description: The JPEG
-          content:
-            image/jpeg:
-              schema: { type: string, format: binary }
 components:
   schemas:
     Status:
       type: object
-      required: [version, people]
+      required: [version, people, setupNeeded, onHub]
       properties:
         version: { type: string }
         people: { type: integer, description: How many people are in the household }
+        setupNeeded: { type: boolean, description: Nobody can sign in to the dashboard yet }
+        onHub: { type: boolean, description: This request came from a browser on the computer Hearth runs on }
+    Session:
+      type: object
+      required: [person]
+      properties:
+        person: { $ref: "#/components/schemas/Person" }
     Person:
       type: object
-      required: [id, name, role, color, sort]
+      required: [id, name, role, color, sort, admin, hasPassphrase]
       properties:
         id: { type: [integer, "null"] }
         name: { type: string }
         role: { type: string, enum: [adult, kid] }
         color: { type: string, description: "#rrggbb, the color that marks things for this person" }
         sort: { type: integer }
+        admin: { type: boolean, description: Signs in to the dashboard and changes the house's structure (adults only) }
+        hasPassphrase: { type: boolean, readOnly: true, description: An admin who can sign in }
     Event:
       type: object
       required: [id, at, personId, type, summary, refs]
@@ -255,7 +330,7 @@ components:
         data: {}
     Place:
       type: object
-      required: [id, parentId, kind, name, aliases, icon, color, sort, view, layout, size, photoId, photoFit, role, notes, template, verifiedAt, updatedAt]
+      required: [id, parentId, kind, name, aliases, icon, color, sort, view, layout, geometry, size, role, notes, template, verifiedAt, updatedAt]
       properties:
         id: { type: integer }
         parentId: { type: [integer, "null"] }
@@ -268,16 +343,63 @@ components:
         view: { $ref: "#/components/schemas/View" }
         cellType: { $ref: "#/components/schemas/CellType" }
         layout: { oneOf: [{ $ref: "#/components/schemas/Cell" }, { type: "null" }] }
-        geometry: {}
+        geometry:
+          description: Where it is on its level's plan (a level's own is the plan's bounds); null when not drawn
+          oneOf: [{ $ref: "#/components/schemas/Geometry" }, { type: "null" }]
+        shapes: { type: array, description: A level's drawn shapes that aren't places, items: { $ref: "#/components/schemas/PlanShape" } }
         size: { oneOf: [{ $ref: "#/components/schemas/Size" }, { type: "null" }] }
-        photoId: { type: [integer, "null"] }
-        photoFit: { oneOf: [{ $ref: "#/components/schemas/Fit" }, { type: "null" }] }
         role: { type: string, enum: ["", overstock] }
         notes: { type: string }
         template: { type: string }
         verifiedAt: { type: [string, "null"], format: date-time }
         updatedAt: { type: string, format: date-time }
-    PlaceKind: { type: string, enum: [level, room, container, compartment, spot] }
+    PlaceKind: { type: string, enum: [building, level, room, container, compartment, spot] }
+    Geometry:
+      type: object
+      description: A box on a level's plan in inches from its top-left corner (never tilted)
+      required: [shape, x, y, w, h]
+      properties:
+        shape: { type: string, enum: [rect, ellipse] }
+        x: { type: number }
+        y: { type: number }
+        w: { type: number }
+        h: { type: number }
+        front: { type: string, enum: [bottom, left, top, right], description: The side a container opens toward }
+    PlanShape:
+      allOf:
+        - { $ref: "#/components/schemas/Geometry" }
+        - type: object
+          required: [key, label, color]
+          properties:
+            key: { type: string }
+            label: { type: string }
+            color: { type: string }
+    PlanPlace:
+      type: object
+      description: An existing room, container or spot (id), or a new one (key, kind, name, template)
+      required: [geometry]
+      properties:
+        id: { type: [integer, "null"] }
+        key: { type: string }
+        kind: { $ref: "#/components/schemas/PlaceKind" }
+        name: { type: string }
+        icon: { type: string }
+        template: { type: string }
+        geometry: { oneOf: [{ $ref: "#/components/schemas/Geometry" }, { type: "null" }], description: null takes it off the plan }
+    PlanChange:
+      type: object
+      required: [bounds, shapes, places]
+      properties:
+        bounds: { $ref: "#/components/schemas/Geometry" }
+        shapes: { type: array, items: { $ref: "#/components/schemas/PlanShape" } }
+        places: { type: array, items: { $ref: "#/components/schemas/PlanPlace" } }
+    PlanResult:
+      type: object
+      required: [level, added, moved]
+      properties:
+        level: { $ref: "#/components/schemas/Place" }
+        added: { type: object, additionalProperties: { type: integer }, description: New places' ids by their editor keys }
+        moved: { type: array, items: { type: string }, description: 'Moves into other rooms, like "Hutch → Dining room"' }
     View: { type: string, enum: [front, top] }
     CellType: { type: string, enum: [drawer, door, shelf, bin, cubby, hook, open, gap] }
     Cell:
@@ -298,14 +420,6 @@ components:
         w: { type: number }
         h: { type: number }
         d: { type: number }
-    Fit:
-      type: object
-      required: [x, y, w, h]
-      properties:
-        x: { type: number }
-        y: { type: number }
-        w: { type: number }
-        h: { type: number }
     NewPlace:
       type: object
       required: [kind, name]
@@ -318,7 +432,7 @@ components:
         template: { type: string, description: A container's template key (default blank) }
     PlaceChange:
       type: object
-      required: [parentId, name, aliases, icon, color, view, size, photoId, photoFit, role, notes]
+      required: [parentId, name, aliases, icon, color, view, size, role, notes]
       properties:
         parentId: { type: [integer, "null"] }
         name: { type: string }
@@ -327,8 +441,6 @@ components:
         color: { type: string }
         view: { $ref: "#/components/schemas/View" }
         size: { oneOf: [{ $ref: "#/components/schemas/Size" }, { type: "null" }] }
-        photoId: { type: [integer, "null"] }
-        photoFit: { oneOf: [{ $ref: "#/components/schemas/Fit" }, { type: "null" }] }
         role: { type: string, enum: ["", overstock] }
         notes: { type: string }
     LayoutChange:
@@ -365,13 +477,6 @@ components:
         name: { type: string }
         interior: { $ref: "#/components/schemas/TemplateCell" }
         interiorView: { $ref: "#/components/schemas/View" }
-    Photo:
-      type: object
-      required: [id, width, height]
-      properties:
-        id: { type: integer }
-        width: { type: integer }
-        height: { type: integer }
     Error:
       type: object
       required: [error]

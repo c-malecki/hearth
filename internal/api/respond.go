@@ -62,6 +62,16 @@ func (s *Server) writeError(w http.ResponseWriter, r *http.Request, err error) {
 		status, body.Code, body.Message = http.StatusNotFound, "not_found", "that doesn't exist (any more)"
 	case errors.Is(err, app.ErrNoPerson):
 		status, body.Code, body.Message = errWho.status, errWho.code, errWho.message
+	case errors.Is(err, app.ErrSignIn):
+		status, body.Code, body.Message = http.StatusUnauthorized, "signin", err.Error()
+	case errors.Is(err, app.ErrNotAdmin):
+		status, body.Code, body.Message = http.StatusForbidden, "not_admin", err.Error()
+	case errors.Is(err, app.ErrNotAdult):
+		status, body.Code, body.Message = http.StatusForbidden, "not_adult", err.Error()
+	case errors.Is(err, app.ErrBadPassphrase):
+		status, body.Code, body.Message, body.Field = http.StatusUnauthorized, "passphrase", err.Error(), "passphrase"
+	case errors.Is(err, app.ErrTooManyTries):
+		status, body.Code, body.Message = http.StatusTooManyRequests, "locked", err.Error()
 	default:
 		s.log.Error("request failed", "method", r.Method, "path", r.URL.Path, "err", err)
 		body.Code, body.Message = "internal", "something went wrong on the server; the details are in its log"

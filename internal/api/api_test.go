@@ -7,22 +7,30 @@ import (
 	"io"
 	"log/slog"
 	"net/http"
+	"net/http/cookiejar"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
 	"hearth/internal/app"
+	"hearth/internal/auth"
 	"hearth/internal/store"
 )
 
-// testServer is a Hearth server on a fresh database in a temporary folder.
+func init() { auth.Iterations = 1000 } // fast hashes for tests
+
+// testServer is a Hearth server on a fresh database in a temporary folder. Its client keeps
+// cookies, like a browser on the dashboard.
 type testServer struct {
-	t   *testing.T
-	srv *httptest.Server
-	who string // X-Hearth-Person to send
+	t      *testing.T
+	srv    *httptest.Server
+	client *http.Client
+	who    string            // X-Hearth-Person to send
+	header map[string]string // more headers to send
 }
 
 func newTestServer(t *testing.T) *testServer {
@@ -42,7 +50,22 @@ func newTestServer(t *testing.T) *testServer {
 		srv.Close()
 		db.Close()
 	})
-	return &testServer{t: t, srv: srv}
+	jar, _ := cookiejar.New(nil)
+	return &testServer{t: t, srv: srv, client: &http.Client{Jar: jar}, header: map[string]string{}}
+}
+
+// anotherBrowser is a client on the same server without the dashboard's cookie.
+func (ts *testServer) anotherBrowser() *testServer {
+	jar, _ := cookiejar.New(nil)
+	return &testServer{t: ts.t, srv: ts.srv, client: &http.Client{Jar: jar}, header: map[string]string{}}
+}
+
+// setup makes Sam the first admin, signed in on this client.
+func (ts *testServer) setup() {
+	ts.t.Helper()
+	if st := ts.do("POST", "/admin/setup", map[string]any{"name": "Sam", "color": "#2563eb", "passphrase": "sam's passphrase"}, nil); st != 201 {
+		ts.t.Fatalf("setup: status %d", st)
+	}
 }
 
 // do sends a request with the client header (and the picked person, when set) and decodes the
@@ -65,7 +88,10 @@ func (ts *testServer) do(method, path string, body any, out any) int {
 	if ts.who != "" {
 		req.Header.Set("X-Hearth-Person", ts.who)
 	}
-	res, err := http.DefaultClient.Do(req)
+	for k, v := range ts.header {
+		req.Header.Set(k, v)
+	}
+	res, err := ts.client.Do(req)
 	if err != nil {
 		ts.t.Fatal(err)
 	}
@@ -82,55 +108,186 @@ type apiErr struct {
 	Error struct{ Code, Message, Field string } `json:"error"`
 }
 
-func TestPeopleFlow(t *testing.T) {
+func TestSetupAndPeople(t *testing.T) {
 	ts := newTestServer(t)
+	var st struct {
+		SetupNeeded, OnHub bool
+	}
+	ts.do("GET", "/status", nil, &st)
+	if !st.SetupNeeded || !st.OnHub {
+		t.Fatalf("a new server's status: %+v", st)
+	}
+	var e apiErr
+	if code := ts.do("POST", "/people", map[string]any{"name": "Robin", "color": "#db2777"}, &e); code != 401 || e.Error.Code != "signin" {
+		t.Fatalf("adding someone before setup: status %d, %+v", code, e)
+	}
+	// Setup only from the hub itself: not through a proxy such as tailscale serve.
+	ts.header["X-Forwarded-For"] = "100.64.0.7"
+	if code := ts.do("POST", "/admin/setup", map[string]any{"name": "Sam", "passphrase": "sam's passphrase"}, &e); code != 403 || e.Error.Code != "not_on_hub" {
+		t.Fatalf("setup through a proxy: status %d, %+v", code, e)
+	}
+	delete(ts.header, "X-Forwarded-For")
+	ts.setup()
+	var sess struct {
+		Person struct {
+			ID    int
+			Name  string
+			Admin bool
+		}
+	}
+	if code := ts.do("GET", "/admin/session", nil, &sess); code != 200 || sess.Person.Name != "Sam" || !sess.Person.Admin {
+		t.Fatalf("the session after setup: status %d, %+v", code, sess)
+	}
+	if code := ts.do("POST", "/admin/setup", map[string]any{"name": "Robin", "passphrase": "robin's passphrase"}, &e); code != 409 {
+		t.Fatalf("a second setup: status %d", code)
+	}
+
+	// The admin manages people.
 	var p struct {
 		ID    int    `json:"id"`
 		Name  string `json:"name"`
 		Color string `json:"color"`
 	}
-	// Anyone may add the first person.
-	if st := ts.do("POST", "/people", map[string]any{"name": "  Sam ", "role": "adult", "color": "#2563EB"}, &p); st != 201 {
-		t.Fatalf("adding the first person: status %d", st)
+	if code := ts.do("POST", "/people", map[string]any{"name": "  Robin ", "role": "adult", "color": "#DB2777"}, &p); code != 201 {
+		t.Fatalf("adding Robin: status %d", code)
 	}
-	if p.Name != "Sam" || p.Color != "#2563eb" {
+	if p.Name != "Robin" || p.Color != "#db2777" {
 		t.Fatalf("not cleaned: %+v", p)
 	}
-	// After that, changes need someone picked.
-	var e apiErr
-	if st := ts.do("POST", "/people", map[string]any{"name": "Robin", "color": "#db2777"}, &e); st != 401 || e.Error.Code != "who" {
-		t.Fatalf("adding without a person: status %d, %+v", st, e)
+	if code := ts.do("POST", "/people", map[string]any{"name": "sam", "color": "#db2777"}, &e); code != 409 {
+		t.Fatalf("a duplicate name: status %d", code)
 	}
-	ts.who = "1"
-	if st := ts.do("POST", "/people", map[string]any{"name": "sam", "color": "#db2777"}, &e); st != 409 {
-		t.Fatalf("a duplicate name: status %d", st)
+	if code := ts.do("POST", "/people", map[string]any{"name": "Kid A", "role": "kid", "color": "green"}, &e); code != 422 || e.Error.Field != "color" {
+		t.Fatalf("a bad color: status %d, %+v", code, e)
 	}
-	if st := ts.do("POST", "/people", map[string]any{"name": "Kid A", "role": "kid", "color": "green"}, &e); st != 422 || e.Error.Field != "color" {
-		t.Fatalf("a bad color: status %d, %+v", st, e)
+	if code := ts.do("POST", "/people", map[string]any{"name": "Kid A", "role": "kid", "color": "#16a34a"}, &p); code != 201 {
+		t.Fatalf("adding a kid: status %d", code)
 	}
-	if st := ts.do("POST", "/people", map[string]any{"name": "Kid A", "role": "kid", "color": "#16a34a"}, nil); st != 201 {
-		t.Fatalf("adding a kid: status %d", st)
-	}
+	kid := p.ID
 	var people []map[string]any
 	ts.do("GET", "/people", nil, &people)
-	if len(people) != 2 || people[1]["role"] != "kid" {
+	if len(people) != 3 || people[0]["admin"] != true || people[0]["hasPassphrase"] != true || people[2]["role"] != "kid" {
 		t.Fatalf("people = %v", people)
 	}
-	// A person who doesn't exist can't be picked.
-	ts.who = "99"
-	if st := ts.do("DELETE", "/people/2", nil, &e); st != 401 {
-		t.Fatalf("deleting as nobody: status %d", st)
-	}
-	ts.who = "1"
-	if st := ts.do("DELETE", "/people/2", nil, nil); st != 204 {
-		t.Fatalf("deleting: status %d", st)
+	if code := ts.do("DELETE", "/people/"+itoa(kid), nil, nil); code != 204 {
+		t.Fatalf("removing the kid: status %d", code)
 	}
 	var events []map[string]any
-	ts.do("GET", "/events?ref=person:2", nil, &events)
+	ts.do("GET", "/events?ref=person:"+itoa(kid), nil, &events)
 	if len(events) != 2 || events[0]["type"] != "person.deleted" || events[1]["summary"] != "Added Kid A" {
-		t.Fatalf("events about person 2 = %v", events)
+		t.Fatalf("events about the kid = %v", events)
 	}
 }
+
+func TestAccessLevels(t *testing.T) {
+	ts := newTestServer(t)
+	ts.setup()
+	var p struct{ ID int }
+	ts.do("POST", "/people", map[string]any{"name": "Robin", "color": "#db2777"}, &p)
+	robin := itoa(p.ID)
+	ts.do("POST", "/people", map[string]any{"name": "Kid A", "role": "kid", "color": "#16a34a"}, &p)
+	kid := itoa(p.ID)
+	room := map[string]any{"kind": "level", "name": "Main floor"}
+
+	client := ts.anotherBrowser() // a client app: no dashboard cookie
+	var e apiErr
+	cases := []struct {
+		who          string
+		method, path string
+		body         any
+		status       int
+		code         string
+	}{
+		{"", "POST", "/places", room, 401, "signin"},
+		{robin, "POST", "/places", room, 403, "not_admin"},
+		{kid, "POST", "/places", room, 403, "not_admin"},
+		{robin, "PUT", "/people/" + robin, map[string]any{"name": "Robin", "color": "#db2777", "admin": true}, 403, "not_admin"},
+		{robin, "PUT", "/places/1/plan", map[string]any{"bounds": map[string]any{"w": 100, "h": 100}}, 403, "not_admin"},
+	}
+	for _, c := range cases {
+		client.who = c.who
+		e = apiErr{}
+		if code := client.do(c.method, c.path, c.body, &e); code != c.status || e.Error.Code != c.code {
+			t.Errorf("%s %s as %q: status %d %q, want %d %q", c.method, c.path, c.who, code, e.Error.Code, c.status, c.code)
+		}
+	}
+	// The admin's session is enough, with or without a picked person.
+	if code := ts.do("POST", "/places", room, nil); code != 201 {
+		t.Errorf("the admin adding a level: status %d", code)
+	}
+}
+
+func TestSignInAndOut(t *testing.T) {
+	ts := newTestServer(t)
+	ts.setup()
+	ts.do("POST", "/people", map[string]any{"name": "Robin", "color": "#db2777"}, nil)
+	laptop := ts.anotherBrowser()
+	var e apiErr
+	if code := laptop.do("GET", "/admin/session", nil, &e); code != 401 || e.Error.Code != "signin" {
+		t.Fatalf("not signed in: status %d %+v", code, e)
+	}
+	if code := laptop.do("POST", "/admin/session", map[string]any{"personId": 1, "passphrase": "guess"}, &e); code != 401 || e.Error.Code != "passphrase" {
+		t.Fatalf("a wrong passphrase: status %d %+v", code, e)
+	}
+	// Robin isn't an admin, so has no passphrase to sign in with.
+	if code := laptop.do("POST", "/admin/session", map[string]any{"personId": 2, "passphrase": "sam's passphrase"}, &e); code != 401 {
+		t.Fatalf("Robin signing in: status %d", code)
+	}
+	if code := laptop.do("POST", "/admin/session", map[string]any{"personId": 1, "passphrase": "sam's passphrase"}, nil); code != 200 {
+		t.Fatalf("signing in: status %d", code)
+	}
+	if code := laptop.do("POST", "/places", map[string]any{"kind": "level", "name": "Upstairs"}, nil); code != 201 {
+		t.Fatalf("a change after signing in: status %d", code)
+	}
+	// Changing the passphrase on the laptop signs the PC's browser out, not the laptop.
+	if code := laptop.do("PUT", "/people/1/passphrase", map[string]any{"passphrase": "short"}, &e); code != 422 {
+		t.Fatalf("a short passphrase: status %d", code)
+	}
+	if code := laptop.do("PUT", "/people/1/passphrase", map[string]any{"passphrase": "a newer passphrase"}, nil); code != 204 {
+		t.Fatalf("changing the passphrase: status %d", code)
+	}
+	if code := ts.do("GET", "/admin/session", nil, nil); code != 401 {
+		t.Fatalf("the other browser after the change: status %d", code)
+	}
+	if code := laptop.do("GET", "/admin/session", nil, nil); code != 200 {
+		t.Fatalf("this browser after the change: status %d", code)
+	}
+	if code := laptop.do("DELETE", "/admin/session", nil, nil); code != 204 {
+		t.Fatalf("signing out: status %d", code)
+	}
+	if code := laptop.do("POST", "/places", map[string]any{"kind": "level", "name": "Attic"}, &e); code != 401 || e.Error.Code != "signin" {
+		t.Fatalf("a change after signing out: status %d %+v", code, e)
+	}
+}
+
+func TestOnHub(t *testing.T) {
+	req := func(remote, host string, hdr ...string) *http.Request {
+		r := httptest.NewRequest("GET", "/", nil)
+		r.RemoteAddr, r.Host = remote, host
+		for i := 0; i+1 < len(hdr); i += 2 {
+			r.Header.Set(hdr[i], hdr[i+1])
+		}
+		return r
+	}
+	for _, c := range []struct {
+		r    *http.Request
+		want bool
+	}{
+		{req("127.0.0.1:5555", "127.0.0.1:8080"), true},
+		{req("[::1]:5555", "localhost:8080"), true},
+		{req("[::1]:5555", "[::1]:8080"), true},
+		{req("192.168.1.20:5555", "192.168.1.5:8080"), false},
+		{req("127.0.0.1:5555", "hub.tail1234.ts.net"), false},
+		{req("127.0.0.1:5555", "127.0.0.1:8080", "X-Forwarded-For", "100.64.0.7"), false},
+		{req("127.0.0.1:5555", "127.0.0.1:8080", "Tailscale-User-Login", "someone"), false},
+	} {
+		if got := onHub(c.r); got != c.want {
+			t.Errorf("onHub(%s, host %s, %v) = %v", c.r.RemoteAddr, c.r.Host, c.r.Header, got)
+		}
+	}
+}
+
+func itoa(n int) string { return strconv.Itoa(n) }
 
 func TestChangesNeedTheClientHeader(t *testing.T) {
 	ts := newTestServer(t)
@@ -169,7 +326,7 @@ func TestStreamDeliversEvents(t *testing.T) {
 	}
 	waitFor("event: ready")
 	waitFor("data: ") // the ready event's own (empty) data
-	ts.do("POST", "/people", map[string]any{"name": "Sam", "color": "#2563eb"}, nil)
+	ts.setup()
 	line := waitFor("data: ")
 	var m struct {
 		Topic string
@@ -178,7 +335,7 @@ func TestStreamDeliversEvents(t *testing.T) {
 	if err := json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &m); err != nil {
 		t.Fatal(err)
 	}
-	if m.Topic != "events" || m.Data.Type != "person.saved" || m.Data.Summary != "Added Sam" {
+	if m.Topic != "events" || m.Data.Type != "admin.setup" || m.Data.Summary != "Set up Hearth with Sam as admin" {
 		t.Fatalf("message = %+v", m)
 	}
 }

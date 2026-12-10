@@ -115,24 +115,59 @@ func (db *DB) migrate() error {
 		if err != nil {
 			return err
 		}
-		tx, err := db.write.BeginTx(ctx, nil)
-		if err != nil {
-			return err
-		}
-		if _, err := tx.ExecContext(ctx, string(body)); err != nil {
-			tx.Rollback()
-			return fmt.Errorf("%s: %w", name, err)
-		}
-		if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`,
-			version, strings.TrimPrefix(name, "migrations/"), stamp(db.now())); err != nil {
-			tx.Rollback()
-			return err
-		}
-		if err := tx.Commit(); err != nil {
+		if err := db.apply(ctx, version, name, string(body)); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// noForeignKeys marks a migration that rebuilds a table (SQLite can't change a column's CHECK or
+// drop a referenced column in place): it runs with foreign keys off, as SQLite's documented
+// procedure for table changes asks, and the keys are checked afterwards.
+const noForeignKeys = "-- hearth: foreign keys off"
+
+// apply runs one migration in a transaction on a connection of its own.
+func (db *DB) apply(ctx context.Context, version int, name, body string) error {
+	conn, err := db.write.Conn(ctx)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	rebuild := strings.Contains(body, noForeignKeys)
+	if rebuild {
+		if _, err := conn.ExecContext(ctx, `PRAGMA foreign_keys = OFF`); err != nil {
+			return err
+		}
+		defer conn.ExecContext(ctx, `PRAGMA foreign_keys = ON`)
+	}
+	tx, err := conn.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.ExecContext(ctx, body); err != nil {
+		tx.Rollback()
+		return fmt.Errorf("%s: %w", name, err)
+	}
+	if rebuild {
+		rows, err := tx.QueryContext(ctx, `PRAGMA foreign_key_check`)
+		if err != nil {
+			tx.Rollback()
+			return err
+		}
+		bad := rows.Next()
+		rows.Close()
+		if bad {
+			tx.Rollback()
+			return fmt.Errorf("%s: leaves broken references", name)
+		}
+	}
+	if _, err := tx.ExecContext(ctx, `INSERT INTO schema_migrations (version, name, applied_at) VALUES (?, ?, ?)`,
+		version, strings.TrimPrefix(name, "migrations/"), stamp(db.now())); err != nil {
+		tx.Rollback()
+		return err
+	}
+	return tx.Commit()
 }
 
 // Tx is one database transaction. Its methods (in this package's other files) are the repository:
@@ -262,3 +297,7 @@ func (db *DB) Backup(ctx context.Context, path string) error {
 	_, err := db.write.ExecContext(ctx, `VACUUM INTO ?`, path)
 	return err
 }
+
+// ActAs changes who the rest of this write is for (setting up the first admin, who doesn't exist
+// when the write starts).
+func (t *Tx) ActAs(a domain.Actor) { t.actor = a }

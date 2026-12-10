@@ -1,10 +1,10 @@
 <script setup lang="ts">
 // Draws a container's layout: its front (or top) with every drawer, door and shelf where it really
-// is, optionally over a photo of the real thing. Used everywhere a container is shown: the places
+// is. Used everywhere a container is shown: the places
 // pages, the editor (with draggable dividers), answers to "where is…?" (with the compartment
 // glowing), and later the virtual house.
 import { computed, ref } from 'vue'
-import type { Cell, Fit, View } from '@/api/types'
+import type { Cell, View } from '@/api/types'
 import { leaves, samePath, splits, type Path, type Placed, type SplitPlaced } from './layout'
 
 const props = withDefaults(
@@ -13,10 +13,6 @@ const props = withDefaults(
     /** Width ÷ height of the front. */
     aspect?: number
     view?: View
-    photoUrl?: string
-    fit?: Fit | null
-    /** Show the photo at this opacity (0..1) and make the cells see-through over it. */
-    photoOpacity?: number
     /** Largest height in pixels. */
     maxHeight?: number
     /** Compartment names by id (the server's names, automatic or given). */
@@ -33,9 +29,6 @@ const props = withDefaults(
   {
     aspect: 1,
     view: 'front',
-    photoUrl: undefined,
-    fit: null,
-    photoOpacity: 1,
     maxHeight: 420,
     names: undefined,
     interiors: undefined,
@@ -66,17 +59,6 @@ const pct = (n: number) => `${n * 100}%`
 function boxStyle(r: { x: number; y: number; w: number; h: number }) {
   return { left: pct(r.x), top: pct(r.y), width: pct(r.w), height: pct(r.h) }
 }
-
-const photoStyle = computed(() => {
-  const f = props.fit ?? { x: 0, y: 0, w: 1, h: 1 }
-  return {
-    width: pct(1 / f.w),
-    height: pct(1 / f.h),
-    left: pct(-f.x / f.w),
-    top: pct(-f.y / f.h),
-    opacity: props.photoOpacity,
-  }
-})
 
 function label(p: Placed): string {
   const id = p.cell.placeId
@@ -126,10 +108,9 @@ function dividerStyle(s: SplitPlaced, i: number) {
   <div
     ref="frame"
     class="frame"
-    :class="[`view-${view}`, { photo: !!photoUrl, editable }]"
+    :class="[`view-${view}`, { editable }]"
     :style="{ aspectRatio: String(aspect), width: `min(100%, ${maxHeight * aspect}px)` }"
   >
-    <img v-if="photoUrl" :src="photoUrl" class="bg" :style="photoStyle" alt="" draggable="false" />
     <div
       v-for="p in placedLeaves"
       :key="p.cell.key ?? p.path.join('.')"
@@ -195,11 +176,6 @@ function dividerStyle(s: SplitPlaced, i: number) {
 .frame.view-top {
   border-style: dashed;
 }
-.bg {
-  position: absolute;
-  max-width: none;
-  pointer-events: none;
-}
 .cell {
   position: absolute;
   padding: 3px;
@@ -229,11 +205,6 @@ function dividerStyle(s: SplitPlaced, i: number) {
   transition:
     box-shadow 0.2s,
     border-color 0.2s;
-}
-.photo .box {
-  background: color-mix(in srgb, var(--card) 18%, transparent);
-  border-color: rgb(255 255 255 / 70%);
-  box-shadow: 0 0 0 1px rgb(0 0 0 / 35%);
 }
 .hit .box {
   cursor: pointer;
@@ -278,11 +249,6 @@ function dividerStyle(s: SplitPlaced, i: number) {
 }
 .t-gap.hit .box {
   cursor: default;
-}
-.photo .t-shelf .box,
-.photo .t-open .box,
-.photo .t-gap .box {
-  background: transparent;
 }
 .pull {
   position: absolute;
@@ -332,10 +298,6 @@ function dividerStyle(s: SplitPlaced, i: number) {
 }
 .t-drawer .name {
   margin-top: 10px;
-}
-.photo .name {
-  color: #fff;
-  background: rgb(0 0 0 / 50%);
 }
 .inner {
   position: absolute;

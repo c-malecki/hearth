@@ -4,22 +4,30 @@ A household system you run yourself. It knows **where things are**, and it uses 
 (LED "jewels" on cabinets, buzzers, speakers) to show you. Later cuts add quests for the kids, the
 kitchen, real ESP32 hardware and AI. "Hearth" is a working name.
 
-**Cut 1 (in progress) is the inventory system on its own, with every piece of hardware mocked in the
-browser:**
-- the floor plan;
+Hearth has two kinds of app:
+- **the admin dashboard**, on the PC or a laptop, where the house, containers, people and devices
+  are built and managed;
+- **client apps** on everyone's own devices: one for the kids, an accessible one for phones. They
+  arrive with quests in cut 2.
+
+**Cut 1 (in progress) is the inventory system in the dashboard, with every piece of hardware mocked
+in the browser:**
+- the house, its floors, and a floor plan of each floor: rooms and the containers standing in them,
+  seen from above;
 - containers built from their real fronts (drawers, doors, shelves);
 - items;
 - an Ask bar ("where is the cat food?") that answers aloud and lights the right cabinet in the
   virtual house;
-- a master console with flash-and-beep and a device lab.
+- live controls with flash-and-beep, and a device lab.
 
 | Milestone | State |
 |---|---|
 | M1 · Skeleton: hub, people, live stream, the three surfaces | ✅ done |
-| M2 · Places + container editor | ✅ done: check-in |
+| M2 · Places + container editor | ✅ done |
+| M2.5 · Admin dashboard and roles | ✅ done |
+| M5 · Floor plans (moved ahead) | ✅ done: check-in |
 | M3 · Items + Ask | next |
-| M4 · Virtual hardware + console | |
-| M5 · Floor plan drawing | |
+| M4 · Virtual hardware + live controls | |
 | M6 · Finish the cut | |
 
 ## Quick start
@@ -29,13 +37,14 @@ You need Go 1.27+ and Node 26+.
 ```sh
 make            # builds ./hearth (the web app is embedded)
 ./hearth        # serves http://127.0.0.1:8080, data in ./data
-make demo       # or: a made-up household in ./demo-data
+make demo       # or: a made-up household in ./demo-data (sign in as Sam: hearth-demo)
 ```
 
-Then open three tabs side by side:
-- `/` is the app;
-- `/console` is the master console;
-- `/virtual` is the virtual house.
+- **The dashboard:** open `http://127.0.0.1:8080/admin` on the computer Hearth runs on. The first
+  time, it asks you to set up Hearth: your name, color and a passphrase. Later, sign in from there
+  or from a laptop over the tailnet.
+- **Forgot the passphrase?** Run `./hearth admin -person YOUR-NAME` on that computer.
+- **The virtual house:** open `/virtual` beside the dashboard.
 
 ## Documentation
 

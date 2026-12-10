@@ -1,54 +1,70 @@
-// Hearth's three surfaces, each with its own frame:
-//   /          the app (adults and kids): places, floor plan, items, Ask
-//   /console   the master console: the live house, direct controls, the device lab
+// Hearth's surfaces, each with its own frame:
+//   /admin     the admin dashboard (PC or laptop, signed in): the house, people, activity; items,
+//              Ask, the floor plan, the live house and devices join it in M3–M5
 //   /virtual   the virtual house: mock hardware that obeys the hub like real nodes will
+//   /          a landing page for now; the client apps (kids, phones) arrive with quests in cut 2
 // Pages load on first visit (code splitting).
 import { createRouter, createWebHistory } from 'vue-router'
+import { useSession } from '@/stores/session'
 
 declare module 'vue-router' {
   interface RouteMeta {
     /** The page's title. */
     title?: string
-    /** A device screen, not a person's: no "who's using this?" picker. */
-    device?: boolean
+    /** A client-app page that acts for a picked person: shows the "who's using this?" picker. */
+    client?: boolean
+    /** A dashboard page: needs an admin signed in. */
+    admin?: boolean
   }
 }
+
+const housePage = () => import('@/features/house/HousePage.vue')
 
 export const router = createRouter({
   history: createWebHistory(),
   routes: [
+    { path: '/', component: () => import('@/features/home/HomePage.vue'), meta: { title: 'Hearth' } },
+    { path: '/admin/sign-in', component: () => import('@/admin/SignInPage.vue'), meta: { title: 'Sign in' } },
     {
-      path: '/',
-      component: () => import('./AppShell.vue'),
+      path: '/admin',
+      component: () => import('@/admin/AdminShell.vue'),
+      meta: { admin: true },
       children: [
-        { path: '', component: () => import('@/features/home/HomePage.vue'), meta: { title: 'Home' } },
-        { path: 'places', component: () => import('@/features/places/PlacesPage.vue'), meta: { title: 'Places' } },
+        { path: '', redirect: '/admin/house' },
+        { path: 'house', component: housePage, meta: { title: 'House' } },
+        { path: 'house/:id(\\d+)', component: housePage, meta: { title: 'House' } },
         {
-          path: 'places/:id(\\d+)',
-          component: () => import('@/features/places/PlacesPage.vue'),
-          meta: { title: 'Places' },
+          path: 'house/:id(\\d+)/plan',
+          component: () => import('@/features/plan/PlanEditorPage.vue'),
+          meta: { title: 'Floor plan' },
         },
-        { path: 'people', component: () => import('@/features/people/PeoplePage.vue'), meta: { title: 'People' } },
-      ],
-    },
-    {
-      path: '/console',
-      component: () => import('@/features/console/ConsoleShell.vue'),
-      children: [
-        {
-          path: '',
-          component: () => import('@/features/console/ConsoleHome.vue'),
-          meta: { title: 'Console' },
-        },
+        { path: 'people', component: () => import('@/admin/PeoplePage.vue'), meta: { title: 'People' } },
+        { path: 'activity', component: () => import('@/admin/ActivityPage.vue'), meta: { title: 'Activity' } },
       ],
     },
     {
       path: '/virtual',
-      component: () => import('@/features/virtual/VirtualPage.vue'),
-      meta: { title: 'Virtual house', device: true },
+      component: () => import('@/device/VirtualPage.vue'),
+      meta: { title: 'Virtual house' },
     },
+    // Where things were before the dashboard.
+    { path: '/places', redirect: '/admin/house' },
+    { path: '/places/:id(\\d+)', redirect: (to) => `/admin/house/${to.params.id}` },
+    { path: '/people', redirect: '/admin/people' },
+    { path: '/console', redirect: '/admin/activity' },
     { path: '/:rest(.*)*', component: () => import('@/features/home/NotFound.vue'), meta: { title: 'Not found' } },
   ],
+})
+
+// Dashboard pages need an admin signed in; the sign-in page sends signed-in admins on.
+router.beforeEach(async (to) => {
+  const session = useSession()
+  if (to.matched.some((r) => r.meta.admin)) {
+    const admin = await session.check().catch(() => null)
+    if (!admin) return { path: '/admin/sign-in', query: to.fullPath === '/admin/house' ? {} : { next: to.fullPath } }
+  } else if (to.path === '/admin/sign-in') {
+    if (await session.check().catch(() => null)) return typeof to.query.next === 'string' ? to.query.next : '/admin'
+  }
 })
 
 router.afterEach((to) => {

@@ -10,12 +10,15 @@ import type {
   LayoutResult,
   NewPlace,
   Place,
+  PlanChange,
+  PlanResult,
   PlaceChange,
   PlaceKind,
   Template,
 } from '@/api/types'
 
 export const kindLabels: Record<PlaceKind, string> = {
+  building: 'Building',
   level: 'Level',
   room: 'Room',
   container: 'Container',
@@ -25,8 +28,9 @@ export const kindLabels: Record<PlaceKind, string> = {
 
 /** What may go directly in a place of each kind (compartments come from layouts). */
 export const childKinds: Record<PlaceKind | 'top', PlaceKind[]> = {
-  top: ['level'],
-  level: ['room'],
+  top: ['building', 'level'],
+  building: ['level'],
+  level: ['room', 'container', 'spot'],
   room: ['container', 'spot'],
   container: ['container'],
   compartment: ['container'],
@@ -90,10 +94,32 @@ export const usePlaces = defineStore('places', () => {
     return out
   }
 
-  /** "Kitchen › Hutch › Left door": the path without the level, for answers and labels. */
+  /** "Kitchen › Hutch › Left door": the path without the building and level, for answers and labels. */
   function pathText(id: number | null | undefined, from: 'level' | 'room' = 'room'): string {
     const ps = path(id)
-    return (from === 'room' ? ps.filter((p) => p.kind !== 'level') : ps).map((p) => p.name).join(' › ')
+    return (from === 'room' ? ps.filter((p) => p.kind !== 'level' && p.kind !== 'building') : ps)
+      .map((p) => p.name)
+      .join(' › ')
+  }
+
+  /** The level a place is on (the place itself when it's a level). */
+  function levelOf(id: number | null | undefined): Place | undefined {
+    return path(id).find((p) => p.kind === 'level')
+  }
+
+  /** The floor tabs: each building with its levels, and each area (a level on its own). */
+  function floors(): { building: Place | null; levels: Place[] }[] {
+    return children(null).map((top) =>
+      top.kind === 'building'
+        ? { building: top, levels: children(top.id).filter((c) => c.kind === 'level') }
+        : { building: null, levels: top.kind === 'level' ? [top] : [] },
+    )
+  }
+
+  /** "Floor" for a building's levels, "Area" for levels on their own (the garage, the yard). */
+  function kindLabel(p: Place): string {
+    if (p.kind === 'level') return get(p.parentId)?.kind === 'building' ? 'Floor' : 'Area'
+    return kindLabels[p.kind]
   }
 
   /** Everything inside a place (not compartments) at any depth: how much a delete would remove. */
@@ -125,8 +151,6 @@ export const usePlaces = defineStore('places', () => {
       color: p.color,
       view: p.view,
       size: p.size ? { ...p.size } : null,
-      photoId: p.photoId,
-      photoFit: p.photoFit ? { ...p.photoFit } : null,
       role: p.role,
       notes: p.notes,
     }
@@ -140,6 +164,13 @@ export const usePlaces = defineStore('places', () => {
 
   async function applyTemplate(id: number, template: string): Promise<LayoutResult> {
     const res = await api.post<LayoutResult>(`/places/${id}/template`, { template })
+    await load()
+    return res
+  }
+
+  /** Save a level's whole floor plan (see the plan editor). */
+  async function savePlan(levelId: number, ch: PlanChange): Promise<PlanResult> {
+    const res = await api.put<PlanResult>(`/places/${levelId}/plan`, ch)
     await load()
     return res
   }
@@ -164,19 +195,17 @@ export const usePlaces = defineStore('places', () => {
     children,
     path,
     pathText,
+    levelOf,
+    kindLabel,
+    floors,
     countInside,
     add,
     save,
     changeOf,
     saveLayout,
     applyTemplate,
+    savePlan,
     remove,
     reorder,
   }
 })
-
-/** The URL of a stored photo (or its thumbnail). */
-export function photoUrl(id: number | null | undefined, thumb = false): string | undefined {
-  if (!id) return undefined
-  return `/api/v1/photos/${id}${thumb ? '?size=thumb' : ''}`
-}

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"hearth/internal/app"
 	"hearth/internal/domain"
 )
 
@@ -28,30 +29,52 @@ func (s *Server) endpoint(rt route) http.Handler {
 //
 // Every request that changes something must carry the X-Hearth-Client header, which other websites
 // can't add without the server's permission (no CORS is ever allowed), so a page elsewhere can't
-// make changes through someone's browser. X-Hearth-Person is the id of the person picked on this
-// device; it must be someone in the household.
+// make changes through someone's browser. The dashboard's session cookie is also SameSite=Strict.
+//
+// A valid session cookie makes the caller its admin. Otherwise X-Hearth-Person is the id of the
+// person picked on this device (a client app); it must be someone in the household.
 func (s *Server) identify(r *http.Request, need access) (*call, error) {
 	unsafe := r.Method != http.MethodGet && r.Method != http.MethodHead
 	if unsafe && r.Header.Get("X-Hearth-Client") == "" {
 		return nil, errCrossSite
 	}
 	c := &call{}
-	if v := strings.TrimSpace(r.Header.Get("X-Hearth-Person")); v != "" {
-		n, err := strconv.ParseInt(v, 10, 64)
-		if err != nil || n <= 0 {
-			return nil, errWho
-		}
-		ok, err := s.app.PersonExists(r.Context(), domain.ID(n))
-		if err != nil {
+	if ck, err := r.Cookie(sessionCookie); err == nil && ck.Value != "" {
+		p, err := s.app.SessionPerson(r.Context(), ck.Value)
+		switch {
+		case err == nil:
+			c.actor.PersonID, c.admin, c.token = p.ID, true, ck.Value
+		case errors.Is(err, app.ErrSignIn): // an old cookie: as if signed out
+		default:
 			return nil, err
 		}
-		if !ok {
-			return nil, errWho
-		}
-		c.actor.PersonID = domain.ID(n)
 	}
-	if need == picked && c.actor.PersonID == 0 {
+	var role domain.Role
+	if !c.admin {
+		if v := strings.TrimSpace(r.Header.Get("X-Hearth-Person")); v != "" {
+			n, err := strconv.ParseInt(v, 10, 64)
+			if err != nil || n <= 0 {
+				return nil, errWho
+			}
+			p, err := s.app.Person(r.Context(), domain.ID(n))
+			if errors.Is(err, domain.ErrNotFound) {
+				return nil, errWho
+			}
+			if err != nil {
+				return nil, err
+			}
+			c.actor.PersonID, role = p.ID, p.Role
+		}
+	}
+	switch {
+	case need == admin && !c.admin && c.actor.PersonID == 0:
+		return nil, app.ErrSignIn
+	case need == admin && !c.admin:
+		return nil, app.ErrNotAdmin
+	case need == adult && !c.admin && c.actor.PersonID == 0:
 		return nil, errWho
+	case need == adult && !c.admin && role != domain.Adult:
+		return nil, app.ErrNotAdult
 	}
 	return c, nil
 }

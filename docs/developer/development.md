@@ -6,9 +6,9 @@ You need Go 1.27+, Node 26+ and Google Chrome (for the end-to-end tests).
 |---|---|
 | `make` | Builds `./hearth` with the web app embedded |
 | `make dev` | Runs the Go server on :8080 and Vite on :5173 (open :5173; it hot-reloads and proxies `/api`) |
-| `make demo` | A fresh made-up household in `./demo-data`, served on :8080 |
+| `make demo` | A fresh made-up household in `./demo-data`, served on :8080 (sign in as Sam, passphrase `hearth-demo`) |
 | `make check` | gofmt, `go vet`, Go tests, `vue-tsc`, Vitest, ESLint and Prettier |
-| `make e2e` | Builds, then runs Playwright in Chrome against a fresh demo on :8099 (desktop + 390px phone) |
+| `make e2e` | Builds, then runs Playwright in Chrome against a fresh demo on :8099 (desktop + a narrow 390px window) |
 | `make api-types` | Regenerates `web/src/api/schema.d.ts` after changing `internal/api/openapi.yaml` |
 | `make fmt` | Formats Go and web code |
 
@@ -19,14 +19,26 @@ You need Go 1.27+, Node 26+ and Google Chrome (for the end-to-end tests).
 - **Every API route is in `openapi.yaml`.** `TestEveryRouteIsDocumented` fails otherwise.
 - **Schema changes are new migration files**, never edits to applied ones.
 - **Logic goes in pure packages** with table-driven tests. The `app` layer wires them to the store.
-- **Every write logs an event** (`Tx.Log`) with refs to what it touched, so the console's live stream
+- **Every route has an access level** (`open`, `adult`, `admin` in `internal/api/server.go`). Anything
+  structural (places, layouts, people, devices) is `admin`. Item changes will be `adult`, so the
+  client apps can make them.
+- **Every write logs an event** (`Tx.Log`) with refs to what it touched, so the dashboard's live Activity
   and history stay complete.
 
-## Trying the three surfaces together
+## Trying it
 
 Run `make demo`, then open these side by side:
-- `http://127.0.0.1:8080/`: the app (pick a person);
-- `/console`: the master console;
+- `http://127.0.0.1:8080/admin`: the dashboard. Sign in as Sam with the passphrase `hearth-demo`.
 - `/virtual`: the virtual house (click **Start sound** once).
 
-A phone on the same tailnet can open the app through `tailscale serve`.
+## Admins and the first sign-in
+
+- **A new data folder** has no admin. Opening `/admin` **in a browser on the hub itself** offers
+  "Set up Hearth": your name, color and passphrase. From any other computer the dashboard says to
+  set it up on the hub, so nobody else on the network can claim it first.
+- **A forgotten passphrase, or a hub without a browser:** run
+  `./hearth admin -data DIR -person NAME` on the hub. It asks for the passphrase twice, hidden, or
+  reads one line from a pipe. That person becomes an admin (added as an adult if they're new), and
+  their other sessions end.
+- **From the laptop:** reach the hub through `tailscale serve` and sign in. Over HTTPS the session
+  cookie is `Secure`.

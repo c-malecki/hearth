@@ -1,6 +1,7 @@
 <script setup lang="ts">
 // The providers every page needs (theme, messages, dialogs) and the "who's using this?" picker,
-// which appears until someone is picked on pages that act for a person.
+// which appears until someone is picked on client-app pages (from cut 2). The dashboard knows who's
+// using it from the signed-in session instead.
 import { NConfigProvider, NDialogProvider, NGlobalStyle, NMessageProvider } from 'naive-ui'
 import { computed, onMounted } from 'vue'
 import { useRoute } from 'vue-router'
@@ -12,7 +13,7 @@ const people = usePeople()
 const route = useRoute()
 onMounted(() => people.load().catch(() => {}))
 
-const needWho = computed(() => !route.meta.device && people.loaded && !people.me)
+const needWho = computed(() => !!route.meta.client && people.loaded && !people.me)
 </script>
 
 <template>

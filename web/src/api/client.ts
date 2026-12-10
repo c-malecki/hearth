@@ -1,6 +1,7 @@
 // The one place the web app talks to the server. Every call goes through `request`, which sends
 // the X-Hearth-Client header the server requires on changes (see internal/api/middleware.go) and the
-// person picked on this device (X-Hearth-Person), decodes JSON and turns error responses into ApiError.
+// person picked on this device (X-Hearth-Person, for client apps), decodes JSON and turns error
+// responses into ApiError. The dashboard's session is a cookie the browser sends by itself.
 
 /** An error answer from the API: `{"error": {"code", "message", "field"?}}`. */
 export class ApiError extends Error {
@@ -25,6 +26,12 @@ export function setPerson(id: number | null) {
 let onWho: (() => void) | null = null
 export function whenWhoNeeded(fn: () => void) {
   onWho = fn
+}
+
+/** Called when the server says the dashboard needs signing in to (the session ran out). */
+let onSignIn: (() => void) | null = null
+export function whenSignInNeeded(fn: () => void) {
+  onSignIn = fn
 }
 
 type Query = Record<string, string | number | boolean | null | undefined>
@@ -60,6 +67,7 @@ export async function request<T>(method: string, path: string, body?: unknown, q
     const e = data?.error ?? {}
     const err = new ApiError(res.status, e.code ?? 'unknown', e.message ?? `The hub answered ${res.status}.`, e.field)
     if (err.code === 'who') onWho?.()
+    if (err.code === 'signin' && path !== '/admin/session') onSignIn?.()
     throw err
   }
   return data as T

@@ -8,8 +8,13 @@
 //
 //	{"error": {"code": "invalid", "message": "enter a name", "field": "name"}}
 //
-// Cut 1 has no passwords: the browser says who is using it (the "who's using this?" picker) in the
-// X-Hearth-Person header, and the server is meant to listen on localhost or a tailnet only.
+// Two kinds of caller:
+//   - the admin dashboard: an admin signs in with a passphrase and the browser keeps a session
+//     cookie (hearth_admin). Changing the house's structure needs it.
+//   - client apps (from cut 2): the browser says who is using it (the "who's using this?" picker)
+//     in the X-Hearth-Person header, which is enough for an adult to change items.
+//
+// The server is meant to listen on localhost or a tailnet only.
 package api
 
 import (
@@ -39,13 +44,16 @@ func New(a *app.App, log *slog.Logger, web fs.FS) *Server {
 type access int
 
 const (
-	open   access = iota // anyone on the network (reads, the first person, device reports)
-	picked               // someone picked in the "who's using this?" picker
+	open  access = iota // anyone on the network (reads, the stream, signing in, device reports)
+	adult               // an adult picked in a client, or an admin signed in to the dashboard (items, from M3)
+	admin               // an admin signed in to the dashboard (the house's structure, people, devices)
 )
 
 // call is what a handler knows about who's calling.
 type call struct {
 	actor domain.Actor
+	admin bool   // signed in to the dashboard
+	token string // the dashboard session's token, when signed in
 }
 
 type handler func(w http.ResponseWriter, r *http.Request, c *call) error
@@ -62,24 +70,28 @@ func (s *Server) routes() []route {
 		{"GET", "/api/v1/status", open, s.status},
 		{"GET", "/api/v1/stream", open, s.stream},
 
+		{"GET", "/api/v1/admin/session", open, s.getSession},
+		{"POST", "/api/v1/admin/session", open, s.signIn},
+		{"DELETE", "/api/v1/admin/session", open, s.signOut},
+		{"POST", "/api/v1/admin/setup", open, s.setup},
+
 		{"GET", "/api/v1/people", open, s.listPeople},
-		{"POST", "/api/v1/people", open, s.savePerson},
-		{"PUT", "/api/v1/people/{id}", picked, s.savePerson},
-		{"DELETE", "/api/v1/people/{id}", picked, s.deletePerson},
+		{"POST", "/api/v1/people", admin, s.savePerson},
+		{"PUT", "/api/v1/people/{id}", admin, s.savePerson},
+		{"DELETE", "/api/v1/people/{id}", admin, s.deletePerson},
+		{"PUT", "/api/v1/people/{id}/passphrase", admin, s.setPassphrase},
 
 		{"GET", "/api/v1/events", open, s.listEvents},
 
 		{"GET", "/api/v1/places", open, s.listPlaces},
-		{"POST", "/api/v1/places", picked, s.addPlace},
-		{"PUT", "/api/v1/places/order", picked, s.reorderPlaces},
-		{"PUT", "/api/v1/places/{id}", picked, s.savePlace},
-		{"DELETE", "/api/v1/places/{id}", picked, s.deletePlace},
-		{"PUT", "/api/v1/places/{id}/layout", picked, s.saveLayout},
-		{"POST", "/api/v1/places/{id}/template", picked, s.applyTemplate},
+		{"POST", "/api/v1/places", admin, s.addPlace},
+		{"PUT", "/api/v1/places/order", admin, s.reorderPlaces},
+		{"PUT", "/api/v1/places/{id}", admin, s.savePlace},
+		{"DELETE", "/api/v1/places/{id}", admin, s.deletePlace},
+		{"PUT", "/api/v1/places/{id}/layout", admin, s.saveLayout},
+		{"POST", "/api/v1/places/{id}/template", admin, s.applyTemplate},
+		{"PUT", "/api/v1/places/{id}/plan", admin, s.savePlan},
 		{"GET", "/api/v1/templates", open, s.listTemplates},
-
-		{"POST", "/api/v1/photos", picked, s.addPhoto},
-		{"GET", "/api/v1/photos/{id}", open, s.getPhoto},
 	}
 }
 
@@ -101,5 +113,11 @@ func (s *Server) status(w http.ResponseWriter, r *http.Request, _ *call) error {
 	if err != nil {
 		return err
 	}
-	return writeJSON(w, http.StatusOK, map[string]any{"version": s.Version, "people": len(people)})
+	setup, err := s.app.SetupNeeded(r.Context())
+	if err != nil {
+		return err
+	}
+	return writeJSON(w, http.StatusOK, map[string]any{
+		"version": s.Version, "people": len(people), "setupNeeded": setup, "onHub": onHub(r),
+	})
 }
