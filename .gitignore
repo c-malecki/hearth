@@ -1,0 +1,13 @@
+# Built web app (make web) and local data
+/internal/webui/dist/app/
+/data/
+/demo-data/
+/hearth
+*.db
+*.db-wal
+*.db-shm
+
+# Playwright output (make e2e)
+/web/test-results/
+/web/playwright-report/
+/web/node_modules/

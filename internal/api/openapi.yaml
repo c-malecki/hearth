@@ -1,0 +1,385 @@
+openapi: 3.1.0
+info:
+  title: Hearth
+  version: "1"
+  description: |
+    Hearth's hub API. Every change (POST, PUT, DELETE) must send the header `X-Hearth-Client`.
+    `X-Hearth-Person` is the id of the person picked on the device ("who's using this?"); most
+    changes need it. Errors look like `{"error": {"code", "message", "field"?}}`.
+servers:
+  - url: /api/v1
+paths:
+  /status:
+    get:
+      summary: The server is up
+      responses:
+        "200":
+          description: Version and household size
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Status" }
+  /stream:
+    get:
+      summary: Live messages (Server-Sent Events)
+      description: |
+        `?topic=events&topic=signals&topic=node:3`. Each message is a `data:` line holding a
+        LiveMessage. `event: ready` comes first; `event: resync` means messages were missed.
+      parameters:
+        - { name: topic, in: query, required: true, schema: { type: array, items: { type: string } } }
+      responses:
+        "200":
+          description: An endless text/event-stream
+          content:
+            text/event-stream:
+              schema: { $ref: "#/components/schemas/LiveMessage" }
+  /people:
+    get:
+      summary: Everyone in the household
+      responses:
+        "200":
+          description: People in their order
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Person" } }
+    post:
+      summary: Add a person (anyone may add the first one)
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Person" }
+      responses:
+        "201":
+          description: Added
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Person" }
+  /people/{id}:
+    put:
+      summary: Change a person
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Person" }
+      responses:
+        "200":
+          description: Changed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Person" }
+    delete:
+      summary: Remove a person
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "204": { description: Removed }
+  /events:
+    get:
+      summary: The event log, newest first
+      parameters:
+        - { name: limit, in: query, schema: { type: integer, default: 50 } }
+        - { name: before, in: query, description: Only events older than this id, schema: { type: integer } }
+        - { name: ref, in: query, description: 'Only events about this record, e.g. "place:12"', schema: { type: string } }
+        - { name: type, in: query, description: 'Only event types starting with this, e.g. "place."', schema: { type: string } }
+      responses:
+        "200":
+          description: Events
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Event" } }
+  /places:
+    get:
+      summary: Every place in the house (build the tree from parentId)
+      responses:
+        "200":
+          description: Places
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Place" } }
+    post:
+      summary: Add a level, room, container (from a template) or spot
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/NewPlace" }
+      responses:
+        "201":
+          description: Added
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Place" }
+  /places/order:
+    put:
+      summary: Put a place's children (not compartments) in order
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [parentId, ids]
+              properties:
+                parentId: { type: [integer, "null"] }
+                ids: { type: array, items: { type: integer } }
+      responses:
+        "204": { description: Reordered }
+  /places/{id}:
+    put:
+      summary: Change a place (a different parentId moves it)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/PlaceChange" }
+      responses:
+        "200":
+          description: Changed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Place" }
+    delete:
+      summary: Remove a place (with withContents=true when things are inside it)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: withContents, in: query, schema: { type: boolean } }
+      responses:
+        "204": { description: Removed }
+        "409": { description: It has places inside; the message says how many }
+  /places/{id}/layout:
+    put:
+      summary: Give a container (or compartment) a new layout; compartments follow it
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/LayoutChange" }
+      responses:
+        "200":
+          description: The place with its finished layout
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LayoutResult" }
+  /places/{id}/template:
+    post:
+      summary: Replace a container's layout with a template's
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [template]
+              properties:
+                template: { type: string }
+      responses:
+        "200":
+          description: The place with its new layout
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/LayoutResult" }
+  /templates:
+    get:
+      summary: Ready-made containers
+      responses:
+        "200":
+          description: Templates, most common first
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Template" } }
+  /photos:
+    post:
+      summary: Store a photo (multipart form field "photo")
+      requestBody:
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [photo]
+              properties:
+                photo: { type: string, format: binary }
+      responses:
+        "201":
+          description: Stored
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Photo" }
+  /photos/{id}:
+    get:
+      summary: A stored photo as JPEG (size=thumb for the small one)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: size, in: query, schema: { type: string, enum: [thumb] } }
+      responses:
+        "200":
+          description: The JPEG
+          content:
+            image/jpeg:
+              schema: { type: string, format: binary }
+components:
+  schemas:
+    Status:
+      type: object
+      required: [version, people]
+      properties:
+        version: { type: string }
+        people: { type: integer, description: How many people are in the household }
+    Person:
+      type: object
+      required: [id, name, role, color, sort]
+      properties:
+        id: { type: [integer, "null"] }
+        name: { type: string }
+        role: { type: string, enum: [adult, kid] }
+        color: { type: string, description: "#rrggbb, the color that marks things for this person" }
+        sort: { type: integer }
+    Event:
+      type: object
+      required: [id, at, personId, type, summary, refs]
+      properties:
+        id: { type: integer }
+        at: { type: string, format: date-time }
+        personId: { type: [integer, "null"] }
+        type: { type: string, description: 'What happened, e.g. "place.saved", "ask", "node.input"' }
+        summary: { type: string }
+        refs: { type: array, items: { type: string }, description: 'What it was about, e.g. "place:12"' }
+        data: { description: Details that depend on the type }
+    LiveMessage:
+      type: object
+      required: [topic, type, data]
+      properties:
+        topic: { type: string }
+        type: { type: string }
+        data: {}
+    Place:
+      type: object
+      required: [id, parentId, kind, name, aliases, icon, color, sort, view, layout, size, photoId, photoFit, role, notes, template, verifiedAt, updatedAt]
+      properties:
+        id: { type: integer }
+        parentId: { type: [integer, "null"] }
+        kind: { $ref: "#/components/schemas/PlaceKind" }
+        name: { type: string }
+        aliases: { type: array, items: { type: string } }
+        icon: { type: string }
+        color: { type: string }
+        sort: { type: integer }
+        view: { $ref: "#/components/schemas/View" }
+        cellType: { $ref: "#/components/schemas/CellType" }
+        layout: { oneOf: [{ $ref: "#/components/schemas/Cell" }, { type: "null" }] }
+        geometry: {}
+        size: { oneOf: [{ $ref: "#/components/schemas/Size" }, { type: "null" }] }
+        photoId: { type: [integer, "null"] }
+        photoFit: { oneOf: [{ $ref: "#/components/schemas/Fit" }, { type: "null" }] }
+        role: { type: string, enum: ["", overstock] }
+        notes: { type: string }
+        template: { type: string }
+        verifiedAt: { type: [string, "null"], format: date-time }
+        updatedAt: { type: string, format: date-time }
+    PlaceKind: { type: string, enum: [level, room, container, compartment, spot] }
+    View: { type: string, enum: [front, top] }
+    CellType: { type: string, enum: [drawer, door, shelf, bin, cubby, hook, open, gap] }
+    Cell:
+      type: object
+      description: A split (split + sizes + children) or a leaf (key, type, name, placeId)
+      properties:
+        split: { type: string, enum: [rows, cols] }
+        sizes: { type: array, items: { type: number } }
+        children: { type: array, items: { $ref: "#/components/schemas/Cell" } }
+        key: { type: string }
+        type: { $ref: "#/components/schemas/CellType" }
+        name: { type: string }
+        placeId: { type: [integer, "null"] }
+    Size:
+      type: object
+      required: [w, h, d]
+      properties:
+        w: { type: number }
+        h: { type: number }
+        d: { type: number }
+    Fit:
+      type: object
+      required: [x, y, w, h]
+      properties:
+        x: { type: number }
+        y: { type: number }
+        w: { type: number }
+        h: { type: number }
+    NewPlace:
+      type: object
+      required: [kind, name]
+      properties:
+        parentId: { type: [integer, "null"] }
+        kind: { $ref: "#/components/schemas/PlaceKind" }
+        name: { type: string }
+        icon: { type: string }
+        color: { type: string }
+        template: { type: string, description: A container's template key (default blank) }
+    PlaceChange:
+      type: object
+      required: [parentId, name, aliases, icon, color, view, size, photoId, photoFit, role, notes]
+      properties:
+        parentId: { type: [integer, "null"] }
+        name: { type: string }
+        aliases: { type: array, items: { type: string } }
+        icon: { type: string }
+        color: { type: string }
+        view: { $ref: "#/components/schemas/View" }
+        size: { oneOf: [{ $ref: "#/components/schemas/Size" }, { type: "null" }] }
+        photoId: { type: [integer, "null"] }
+        photoFit: { oneOf: [{ $ref: "#/components/schemas/Fit" }, { type: "null" }] }
+        role: { type: string, enum: ["", overstock] }
+        notes: { type: string }
+    LayoutChange:
+      type: object
+      required: [layout]
+      properties:
+        layout: { $ref: "#/components/schemas/Cell" }
+        view: { $ref: "#/components/schemas/View" }
+        size: { oneOf: [{ $ref: "#/components/schemas/Size" }, { type: "null" }] }
+    LayoutResult:
+      type: object
+      required: [place, moved]
+      properties:
+        place: { $ref: "#/components/schemas/Place" }
+        moved: { type: integer, description: Things moved out of removed compartments into the container }
+    Template:
+      type: object
+      required: [key, name, description, icon, view, size, root]
+      properties:
+        key: { type: string }
+        name: { type: string }
+        description: { type: string }
+        icon: { type: string }
+        view: { $ref: "#/components/schemas/View" }
+        size: { $ref: "#/components/schemas/Size" }
+        root: { $ref: "#/components/schemas/TemplateCell" }
+    TemplateCell:
+      type: object
+      properties:
+        split: { type: string, enum: [rows, cols] }
+        sizes: { type: array, items: { type: number } }
+        children: { type: array, items: { $ref: "#/components/schemas/TemplateCell" } }
+        type: { $ref: "#/components/schemas/CellType" }
+        name: { type: string }
+        interior: { $ref: "#/components/schemas/TemplateCell" }
+        interiorView: { $ref: "#/components/schemas/View" }
+    Photo:
+      type: object
+      required: [id, width, height]
+      properties:
+        id: { type: integer }
+        width: { type: integer }
+        height: { type: integer }
+    Error:
+      type: object
+      required: [error]
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: { type: string }
+            message: { type: string }
+            field: { type: string }
