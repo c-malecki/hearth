@@ -1,7 +1,7 @@
 // Command hearth runs Hearth: the hub (web app, API and live stream), plus a few maintenance
 // commands.
 //
-//	hearth [serve] [-addr 127.0.0.1:8080] [-data ./data]
+//	hearth [serve] [-addr 127.0.0.1:8081] [-data ./data]
 //	hearth seed-demo -data DIR      fill a new data directory with a made-up household
 //	hearth admin -data DIR -person NAME   make NAME an admin with a new passphrase (typed in)
 //	hearth backup -data DIR
@@ -82,7 +82,7 @@ func openData(ctx context.Context, dir string, log *slog.Logger) (*app.App, *sto
 
 func serve(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
-	addr := fs.String("addr", "127.0.0.1:8080", "address to listen on (keep it on localhost, or behind `tailscale serve`)")
+	addr := fs.String("addr", "127.0.0.1:8081", "address to listen on (keep it on localhost, or behind `tailscale serve`)")
 	dir := fs.String("data", "data", "data directory: the database, photos and backups")
 	fs.Parse(args)
 

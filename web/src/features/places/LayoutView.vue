@@ -19,6 +19,8 @@ const props = withDefaults(
     names?: Map<number, string>
     /** Compartments that open onto their own layout (drawn with a small marker). */
     interiors?: Set<number>
+    /** How many items each compartment holds (shown as a small badge). */
+    counts?: Map<number, number>
     selected?: Path | null
     /** Compartments to make glow, in a person's color. */
     glow?: { ids: number[]; color: string } | null
@@ -32,6 +34,7 @@ const props = withDefaults(
     maxHeight: 420,
     names: undefined,
     interiors: undefined,
+    counts: undefined,
     selected: null,
     glow: null,
     editable: false,
@@ -138,6 +141,12 @@ function dividerStyle(s: SplitPlaced, i: number) {
         <span v-if="p.cell.type === 'door'" class="handle" :class="handleRight(p) ? 'right' : 'left'" />
         <span v-if="p.cell.type === 'hook'" class="hook" />
         <span v-if="showNames && label(p)" class="name">{{ label(p) }}</span>
+        <span
+          v-if="p.cell.placeId && counts?.get(p.cell.placeId)"
+          class="count"
+          :title="`${counts.get(p.cell.placeId)} items`"
+          >{{ counts.get(p.cell.placeId) }}</span
+        >
         <span v-if="p.cell.placeId && interiors?.has(p.cell.placeId)" class="inner" title="Opens onto more compartments"
           >▸</span
         >
@@ -298,6 +307,21 @@ function dividerStyle(s: SplitPlaced, i: number) {
 }
 .t-drawer .name {
   margin-top: 10px;
+}
+.count {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  border-radius: 9px;
+  background: var(--accent);
+  color: #fff;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 17px;
+  text-align: center;
 }
 .inner {
   position: absolute;

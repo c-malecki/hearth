@@ -724,6 +724,152 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/places/{id}/items': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Add items to a place, one per line (adult)
+     * @description A line like "AA batteries x12", "AA batteries (12)" or "12 AA batteries" has a count.
+     *     Items go in compartments, containers, rooms and spots.
+     */
+    post: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          id: number
+        }
+        cookie?: never
+      }
+      requestBody?: {
+        content: {
+          'application/json': {
+            lines: string[]
+          }
+        }
+      }
+      responses: {
+        /** @description The items added */
+        201: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['Item'][]
+          }
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/items': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Every item in the house */
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description Items, by place and then in order */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['Item'][]
+          }
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/items/{id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /** Change an item; a different placeId moves it (adult) */
+    put: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          id: number
+        }
+        cookie?: never
+      }
+      requestBody?: {
+        content: {
+          'application/json': components['schemas']['ItemChange']
+        }
+      }
+      responses: {
+        /** @description Changed */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['Item']
+          }
+        }
+      }
+    }
+    post?: never
+    /** Remove an item (adult) */
+    delete: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          id: number
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description Removed */
+        204: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/templates': {
     parameters: {
       query?: never
@@ -948,6 +1094,23 @@ export interface components {
       name?: string
       interior?: components['schemas']['TemplateCell']
       interiorView?: components['schemas']['View']
+    }
+    Item: {
+      id: number
+      placeId: number
+      name: string
+      /** @description null when it isn't counted */
+      count: number | null
+      sort: number
+      notes: string
+      /** Format: date-time */
+      updatedAt: string
+    }
+    ItemChange: {
+      placeId: number
+      name: string
+      count: number | null
+      notes: string
     }
     Error: {
       error: {

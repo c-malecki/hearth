@@ -5,7 +5,7 @@ import { useDialog, useMessage } from 'naive-ui'
 import { ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ApiError, errorText } from '@/api/client'
-import type { Place, PlaceKind } from '@/api/types'
+import type { Item, Place, PlaceKind } from '@/api/types'
 import { placeHref } from '@/features/places/links'
 import { kindLabels, usePlaces } from '@/stores/places'
 
@@ -13,11 +13,11 @@ import { kindLabels, usePlaces } from '@/stores/places'
 export const adding = ref<{ parent: Place | null; kind: PlaceKind } | null>(null)
 export const editing = ref<Place | null>(null)
 export const editingLayout = ref<Place | null>(null)
+export const editingItem = ref<Item | null>(null)
 
 /** What an "add" button says for adding a kind inside a place. */
 export function addLabel(parent: Place | null, k: PlaceKind): string {
   if (k === 'level') return parent ? 'Floor' : 'Area'
-  if (k === 'container' && parent && parent.kind !== 'room' && parent.kind !== 'level') return 'Bin or box'
   return kindLabels[k]
 }
 

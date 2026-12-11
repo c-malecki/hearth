@@ -45,7 +45,7 @@ type access int
 
 const (
 	open  access = iota // anyone on the network (reads, the stream, signing in, device reports)
-	adult               // an adult picked in a client, or an admin signed in to the dashboard (items, from M3)
+	adult               // an adult picked in a client, or an admin signed in to the dashboard (items)
 	admin               // an admin signed in to the dashboard (the house's structure, people, devices)
 )
 
@@ -92,6 +92,11 @@ func (s *Server) routes() []route {
 		{"POST", "/api/v1/places/{id}/template", admin, s.applyTemplate},
 		{"PUT", "/api/v1/places/{id}/plan", admin, s.savePlan},
 		{"GET", "/api/v1/templates", open, s.listTemplates},
+
+		{"GET", "/api/v1/items", open, s.listItems},
+		{"POST", "/api/v1/places/{id}/items", adult, s.addItems},
+		{"PUT", "/api/v1/items/{id}", adult, s.saveItem},
+		{"DELETE", "/api/v1/items/{id}", adult, s.deleteItem},
 	}
 }
 

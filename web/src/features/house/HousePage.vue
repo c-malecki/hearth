@@ -11,6 +11,7 @@ import { errorText } from '@/api/client'
 import type { Place } from '@/api/types'
 import { placeHref } from '@/features/places/links'
 import PlaceTree from '@/features/places/PlaceTree.vue'
+import { useItems } from '@/stores/items'
 import { usePlaces } from '@/stores/places'
 import ContextCard from './ContextCard.vue'
 import FloorTabs from './FloorTabs.vue'
@@ -20,9 +21,10 @@ import MapStage from './MapStage.vue'
 import PlaceSearch from './PlaceSearch.vue'
 import PlaceWindow from './PlaceWindow.vue'
 import WhereBar from './WhereBar.vue'
-import { adding, editing, editingLayout, usePlaceActions } from './usePlaceActions'
+import { adding, editing, editingItem, editingLayout, usePlaceActions } from './usePlaceActions'
 
 const places = usePlaces()
+const items = useItems()
 const route = useRoute()
 const router = useRouter()
 const act = usePlaceActions()
@@ -33,7 +35,7 @@ const hovered = ref<number | null>(null)
 
 onMounted(async () => {
   try {
-    await Promise.all([places.load(), places.loadTemplates()])
+    await Promise.all([places.load(), places.loadTemplates(), items.load()])
   } catch (e) {
     error.value = errorText(e)
   }
@@ -42,6 +44,8 @@ onMounted(async () => {
 const id = computed(() => (route.params.id ? Number(route.params.id) : null))
 const chain = computed(() => places.path(id.value))
 const here = computed(() => chain.value[chain.value.length - 1])
+/** An item to point out (quick search found it): ?item=ID. */
+const found = computed(() => (route.query.item ? Number(route.query.item) : null))
 const level = computed(() => chain.value.find((p) => p.kind === 'level'))
 const room = computed(() => chain.value.find((p) => p.kind === 'room'))
 /** The context card: the room in focus, or the floor. */
@@ -90,7 +94,7 @@ mq.addEventListener('change', onMq)
 const fullFrom = computed(() => Math.max(0, windows.value.length - (narrow.value ? 1 : 2)))
 
 function keys(e: KeyboardEvent) {
-  const modalOpen = searching.value || adding.value || editing.value || editingLayout.value
+  const modalOpen = searching.value || adding.value || editing.value || editingLayout.value || editingItem.value
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
     e.preventDefault()
     searching.value = true
@@ -150,6 +154,7 @@ onBeforeUnmount(() => {
               :place="context"
               :squeezed="windows.length > 0"
               :open="windows[0]?.id ?? null"
+              :highlight="windows.length ? null : found"
             />
             <place-window
               v-for="(w, i) in windows"
@@ -157,6 +162,7 @@ onBeforeUnmount(() => {
               :place="w"
               :next="windows[i + 1] ?? null"
               :squeezed="i < fullFrom"
+              :highlight="i === windows.length - 1 ? found : null"
             />
           </transition-group>
         </div>

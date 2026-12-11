@@ -1,26 +1,44 @@
 <script setup lang="ts">
-// An inventory window: a container (its front, with the open compartment lit), a compartment (its
-// own inside, if it's divided), a bin, or a spot, with what's inside it as slots. Squeezed, it's a
-// slim tab you click to go back to it.
+// An inventory window: a container (its front, with the open compartment lit and each compartment's
+// item count), a compartment (its own inside, if it's divided), or a spot, with its items as slots.
+// Squeezed, it's a slim tab you click to go back to it.
 import { Dots, Edit, LayoutGrid, Trash, X } from '@vicons/tabler'
 import { NButton, NDropdown, NIcon } from 'naive-ui'
 import { computed, h } from 'vue'
 import type { Place } from '@/api/types'
 import { storageCount, typeLabel } from '@/features/places/layout'
 import LayoutView from '@/features/places/LayoutView.vue'
+import { useItems } from '@/stores/items'
 import { usePeople } from '@/stores/people'
 import { usePlaces } from '@/stores/places'
+import ItemGrid from './ItemGrid.vue'
 import SlotGrid from './SlotGrid.vue'
-import { addLabel, usePlaceActions } from './usePlaceActions'
+import { usePlaceActions } from './usePlaceActions'
 
-const props = defineProps<{ place: Place; next?: Place | null; squeezed?: boolean }>()
+const props = defineProps<{ place: Place; next?: Place | null; squeezed?: boolean; highlight?: number | null }>()
+const items = useItems()
 
 const places = usePlaces()
 const people = usePeople()
 const act = usePlaceActions()
 
 const kids = computed(() => places.children(props.place.id))
+// Containers inside this one: not allowed any more, but shown if there are some from before.
 const things = computed(() => kids.value.filter((k) => k.kind !== 'compartment'))
+/** Items in each compartment, counting its interior's compartments too. */
+const counts = computed(() => {
+  const m = new Map<number, number>()
+  for (const c of kids.value.filter((k) => k.kind === 'compartment')) {
+    let n = items.inPlace(c.id).length
+    for (const i of places.children(c.id)) n += items.inPlace(i.id).length
+    if (n) m.set(c.id, n)
+  }
+  return m
+})
+/** A compartment can be divided once: a drawer or door, not a shelf inside a door. */
+const divisible = computed(
+  () => props.place.kind === 'compartment' && places.get(props.place.parentId)?.kind === 'container',
+)
 const names = computed(() => new Map(kids.value.map((c) => [c.id, c.name])))
 const interiors = computed(() => new Set(kids.value.filter((c) => !!c.layout).map((c) => c.id)))
 const aspect = computed(() =>
@@ -29,7 +47,7 @@ const aspect = computed(() =>
 const glow = computed(() =>
   props.next?.kind === 'compartment' ? { ids: [props.next.id], color: people.me?.color ?? '#f59e0b' } : null,
 )
-const canHold = computed(() => props.place.kind === 'container' || props.place.kind === 'compartment')
+const hasLayoutMenu = computed(() => props.place.kind === 'container' || divisible.value)
 const subtitle = computed(() => {
   const p = props.place
   const parts = [p.kind === 'compartment' ? typeLabel(p.cellType) : places.kindLabel(p)]
@@ -40,7 +58,7 @@ const subtitle = computed(() => {
 
 const icon = (c: unknown) => () => h(NIcon, null, { default: () => h(c as never) })
 const menu = computed(() => [
-  ...(canHold.value
+  ...(hasLayoutMenu.value
     ? [
         {
           key: 'layout',
@@ -117,26 +135,27 @@ function pick(key: string) {
           :view="place.view"
           :names="names"
           :interiors="interiors"
+          :counts="counts"
           :glow="glow"
           :max-height="place.kind === 'container' ? 300 : 220"
           clickable
           @select="(_, c) => c.placeId && act.open(c.placeId)"
         />
       </div>
-      <n-button v-else-if="place.kind === 'compartment'" size="small" dashed @click="act.editLayout(place)">
+      <n-button v-else-if="divisible" size="small" dashed @click="act.editLayout(place)">
         <template #icon><n-icon :component="LayoutGrid" /></template>
         Divide inside
       </n-button>
 
-      <template v-if="canHold">
-        <h3 class="faint small">{{ place.kind === 'container' && place.layout ? 'Loose inside' : 'Inside' }}</h3>
-        <slot-grid
-          :things="things"
-          :add-label="addLabel(place, 'container')"
-          :glow="next?.id"
-          @open="act.open"
-          @add="act.add(place, 'container')"
-        />
+      <h3 class="faint small">
+        {{
+          place.kind === 'container' && place.layout ? 'Loose inside' : place.kind === 'spot' ? 'Kept here' : 'Inside'
+        }}
+      </h3>
+      <item-grid :place-id="place.id" :highlight="highlight" :min-slots="place.layout ? 4 : 8" />
+      <template v-if="things.length">
+        <h3 class="faint small">Containers inside (from before the depth limit)</h3>
+        <slot-grid :things="things" :min-slots="0" @open="act.open" />
       </template>
     </div>
   </section>

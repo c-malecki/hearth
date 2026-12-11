@@ -312,6 +312,15 @@ func (a *App) SaveLayout(ctx context.Context, who domain.Actor, id domain.ID, ch
 		if p.Kind != domain.Container && p.Kind != domain.Compartment {
 			return domain.Invalid("layout", fmt.Sprintf("a %s doesn't have a layout", p.Kind))
 		}
+		if p.Kind == domain.Compartment {
+			parent, err := tx.Place(p.ParentID)
+			if err != nil {
+				return err
+			}
+			if parent.Kind == domain.Compartment {
+				return domain.Invalid("layout", fmt.Sprintf("%s is already inside %s, so it can't be divided again: list what's there instead", p.Name, parent.Name))
+			}
+		}
 		if ch.View != "" {
 			p.View = ch.View
 		}
@@ -490,6 +499,13 @@ func evacuate(tx *store.Tx, id, to domain.ID) (int, error) {
 		}
 	}
 	n := 0
+	for r := range removed {
+		moved, err := tx.MoveItems(r, to)
+		if err != nil {
+			return 0, err
+		}
+		n += moved
+	}
 	for _, p := range inside {
 		if p.Kind != domain.Compartment && removed[p.ParentID] {
 			// After the compartments, which are numbered in their layout's reading order.
@@ -539,8 +555,19 @@ func (a *App) DeletePlace(ctx context.Context, who domain.Actor, id domain.ID, w
 				others++
 			}
 		}
-		if others > 0 && !withContents {
-			return domain.Conflict("%s has %d %s inside it", p.Name, others, plural(others, "place", "places"))
+		things, err := tx.CountItemsIn(id)
+		if err != nil {
+			return err
+		}
+		if (others > 0 || things > 0) && !withContents {
+			var parts []string
+			if others > 0 {
+				parts = append(parts, fmt.Sprintf("%d %s", others, plural(others, "place", "places")))
+			}
+			if things > 0 {
+				parts = append(parts, fmt.Sprintf("%d %s", things, plural(things, "item", "items")))
+			}
+			return domain.Conflict("%s has %s inside it", p.Name, strings.Join(parts, " and "))
 		}
 		summary := "Removed " + describe(tx, p)
 		if err := tx.DeletePlace(id); err != nil {

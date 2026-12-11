@@ -1,9 +1,9 @@
 # Hearth — common tasks. See docs/developer/development.md.
 #
 #   make            build everything into ./hearth
-#   make dev        run the Go server (:8080) and the web dev server (:5173) together
+#   make dev        run the Go server (:8081) and the web dev server (:5173) together
 #   make check      everything CI would run: formatting, vet, lint, type check, tests
-#   make demo       a fresh made-up household in ./demo-data, served on :8080
+#   make demo       a fresh made-up household in ./demo-data, served on :8081
 #   make e2e        end-to-end tests in Chrome against a fresh demo on :8099
 
 GO      ?= go
@@ -30,7 +30,7 @@ api-types: web/node_modules
 	cd web && $(NPM) run api-types
 
 dev: web/node_modules
-	@echo "Go server on http://127.0.0.1:8080, web app on http://localhost:5173 (open this one)"
+	@echo "Go server on http://127.0.0.1:8081, web app on http://localhost:5173 (open this one)"
 	@trap 'kill 0' INT TERM; \
 	  $(GO) run ./cmd/hearth -data ./data & \
 	  (cd web && $(NPM) run dev) & \

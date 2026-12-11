@@ -275,6 +275,58 @@ paths:
           content:
             application/json:
               schema: { $ref: "#/components/schemas/PlanResult" }
+  /places/{id}/items:
+    post:
+      summary: Add items to a place, one per line (adult)
+      description: |
+        A line like "AA batteries x12", "AA batteries (12)" or "12 AA batteries" has a count.
+        Items go in compartments, containers, rooms and spots.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [lines]
+              properties:
+                lines: { type: array, items: { type: string } }
+      responses:
+        "201":
+          description: The items added
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Item" } }
+  /items:
+    get:
+      summary: Every item in the house
+      responses:
+        "200":
+          description: Items, by place and then in order
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: "#/components/schemas/Item" } }
+  /items/{id}:
+    put:
+      summary: Change an item; a different placeId moves it (adult)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/ItemChange" }
+      responses:
+        "200":
+          description: Changed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Item" }
+    delete:
+      summary: Remove an item (adult)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "204": { description: Removed }
   /templates:
     get:
       summary: Ready-made containers
@@ -477,6 +529,25 @@ components:
         name: { type: string }
         interior: { $ref: "#/components/schemas/TemplateCell" }
         interiorView: { $ref: "#/components/schemas/View" }
+    Item:
+      type: object
+      required: [id, placeId, name, count, sort, notes, updatedAt]
+      properties:
+        id: { type: integer }
+        placeId: { type: integer }
+        name: { type: string }
+        count: { type: [integer, "null"], description: null when it isn't counted }
+        sort: { type: integer }
+        notes: { type: string }
+        updatedAt: { type: string, format: date-time }
+    ItemChange:
+      type: object
+      required: [placeId, name, count, notes]
+      properties:
+        placeId: { type: integer }
+        name: { type: string }
+        count: { type: [integer, "null"] }
+        notes: { type: string }
     Error:
       type: object
       required: [error]

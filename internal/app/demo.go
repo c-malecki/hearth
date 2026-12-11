@@ -121,6 +121,24 @@ var demoHouse = []demoPlace{
 	),
 }
 
+// demoItems are what's kept where in the demo house: a path of place names (the first one unique in
+// the house), and the items as they'd be typed.
+var demoItems = []struct {
+	path  []string
+	lines []string
+}{
+	{[]string{"Hutch", "Left drawer"}, []string{"Cat brush", "Nail clippers"}},
+	{[]string{"Hutch", "Right drawer"}, []string{"Band-aids x20", "First aid tape"}},
+	{[]string{"Hutch", "Left door", "Bottom shelf"}, []string{"Cat food x2"}},
+	{[]string{"Hutch", "Left door", "Top shelf"}, []string{"Cat treats"}},
+	{[]string{"TV cubbies", "Top-left cubby"}, []string{"Board games x4", "Box of hair ties"}},
+	{[]string{"Garage rack", "Top shelf"}, []string{"Duct tape", "Painter's tape", "Cat food"}},
+	{[]string{"North wall", "Upper cabinet 1"}, []string{"Scotch tape", "AA batteries x12"}},
+	{[]string{"Hall closet"}, []string{"Vacuum"}},
+	{[]string{"Cat bowl"}, []string{"Water bowl", "Food scoop"}},
+	{[]string{"Car", "Glovebox"}, []string{"Ice scraper", "Tire gauge"}},
+}
+
 // SeedDemo fills an empty database with a made-up household for trying Hearth out and for the
 // end-to-end tests: four people (Sam is the admin, with DemoPassphrase) and the demo house. Later milestones add items and virtual nodes.
 func (a *App) SeedDemo(ctx context.Context) error {
@@ -210,6 +228,28 @@ func (a *App) SeedDemo(ctx context.Context) error {
 		}
 		if len(res.Moved) > 0 {
 			return fmt.Errorf("demo plan: %v drawn outside their rooms", res.Moved)
+		}
+	}
+	all, err := a.Places(ctx)
+	if err != nil {
+		return err
+	}
+	for _, di := range demoItems {
+		var at domain.ID
+		for i, name := range di.path {
+			found := false
+			for _, p := range all {
+				if p.Name == name && (i == 0 || p.ParentID == at) {
+					at, found = p.ID, true
+					break
+				}
+			}
+			if !found {
+				return fmt.Errorf("demo items: no %q in %v", name, di.path)
+			}
+		}
+		if _, err := a.AddItems(ctx, who, at, di.lines); err != nil {
+			return err
 		}
 	}
 	return nil

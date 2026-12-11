@@ -26,16 +26,20 @@ export const kindLabels: Record<PlaceKind, string> = {
   spot: 'Spot',
 }
 
-/** What may go directly in a place of each kind (compartments come from layouts). */
+/** What may go directly in a place of each kind. Compartments come from layouts; below a container
+ * there are only items (see holdsItems). */
 export const childKinds: Record<PlaceKind | 'top', PlaceKind[]> = {
   top: ['building', 'level'],
   building: ['level'],
   level: ['room', 'container', 'spot'],
   room: ['container', 'spot'],
-  container: ['container'],
-  compartment: ['container'],
+  container: [],
+  compartment: [],
   spot: [],
 }
+
+/** Whether items may be kept in a place of this kind. */
+export const holdsItems = (k: PlaceKind) => k === 'compartment' || k === 'container' || k === 'room' || k === 'spot'
 
 export const usePlaces = defineStore('places', () => {
   const all = ref<Place[]>([])

@@ -4,7 +4,7 @@ import vue from '@vitejs/plugin-vue'
 import { defineConfig } from 'vite'
 
 // The built app goes into the Go embed directory (internal/webui), so `go build` ships it.
-// In development (`npm run dev`), API calls and the live stream are passed on to the Go server on :8080.
+// In development (`npm run dev`), API calls and the live stream are passed on to the Go server on :8081.
 export default defineConfig({
   plugins: [vue()],
   resolve: {
@@ -17,7 +17,7 @@ export default defineConfig({
   },
   server: {
     port: 5173,
-    proxy: { '/api': { target: 'http://127.0.0.1:8080', changeOrigin: false } },
+    proxy: { '/api': { target: 'http://127.0.0.1:8081', changeOrigin: false } },
   },
   test: { environment: 'jsdom', include: ['src/**/*.test.ts'] },
 })

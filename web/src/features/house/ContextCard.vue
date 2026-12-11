@@ -7,10 +7,11 @@ import { NButton, NDropdown, NIcon } from 'naive-ui'
 import { computed, h } from 'vue'
 import type { Place } from '@/api/types'
 import { childKinds, usePlaces } from '@/stores/places'
+import ItemGrid from './ItemGrid.vue'
 import SlotGrid from './SlotGrid.vue'
 import { addLabel, usePlaceActions } from './usePlaceActions'
 
-const props = defineProps<{ place: Place; squeezed?: boolean; open?: number | null }>()
+const props = defineProps<{ place: Place; squeezed?: boolean; open?: number | null; highlight?: number | null }>()
 
 const places = usePlaces()
 const act = usePlaceActions()
@@ -103,6 +104,8 @@ function pick(key: string) {
         <n-button v-if="addable.includes('spot')" size="small" class="spot" @click="act.add(place, 'spot')">
           + Spot
         </n-button>
+        <h3 class="faint small">In the room, in no furniture</h3>
+        <item-grid :place-id="place.id" :highlight="highlight" :min-slots="0" />
       </template>
     </div>
   </section>

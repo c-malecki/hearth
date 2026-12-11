@@ -13,7 +13,7 @@ import (
 const sessionCookie = "hearth_admin"
 
 var errNotOnHub = &apiError{http.StatusForbidden, "not_on_hub",
-	"set Hearth up from the computer it runs on: open http://127.0.0.1:8080/admin there"}
+	"set Hearth up from the computer it runs on: open http://127.0.0.1:8081/admin there"}
 
 type session struct {
 	Person domain.Person `json:"person"`

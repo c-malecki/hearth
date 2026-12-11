@@ -135,7 +135,10 @@ func TestRemovingACompartmentMovesItsContentsUp(t *testing.T) {
 		kept = append(kept, l.Cell.PlaceID)
 	}
 	top := layout.Leaves(shelf.Layout)[0].Cell.PlaceID
-	bin := mustAdd(t, a, who, NewPlace{ParentID: top, Kind: domain.Container, Name: "Snack bin"})
+	snacks, err := a.AddItems(ctx, who, top, []string{"Snack bin", "Crackers x3"})
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	// Take the top shelf out of the layout.
 	root := *shelf.Layout
@@ -146,14 +149,16 @@ func TestRemovingACompartmentMovesItsContentsUp(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Moved != 1 {
-		t.Errorf("moved %d, want 1", res.Moved)
+	if res.Moved != 2 {
+		t.Errorf("moved %d, want 2", res.Moved)
 	}
-	if got := place(t, a, bin.ID).ParentID; got != shelf.ID {
-		t.Errorf("the bin is in %d, want the pantry itself (%d)", got, shelf.ID)
+	for _, it := range snacks {
+		if got := item(t, a, it.ID).PlaceID; got != shelf.ID {
+			t.Errorf("%s is in %d, want the pantry itself (%d)", it.Name, got, shelf.ID)
+		}
 	}
 	// Four shelves are left, renamed by position.
-	if got := childNames(t, a, shelf.ID); !same(got, []string{"Top shelf", "Shelf 2", "Shelf 3", "Bottom shelf", "Snack bin"}) {
+	if got := childNames(t, a, shelf.ID); !same(got, []string{"Top shelf", "Shelf 2", "Shelf 3", "Bottom shelf"}) {
 		t.Errorf("pantry = %q", got)
 	}
 	// The surviving shelves kept their compartments.

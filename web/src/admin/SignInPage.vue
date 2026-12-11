@@ -150,7 +150,7 @@ async function setup() {
       <div v-else-if="setupNeeded" class="form">
         <h2>Not set up yet</h2>
         <p class="muted">
-          Set Hearth up from the computer it runs on: open <code>http://127.0.0.1:8080/admin</code> in a browser there.
+          Set Hearth up from the computer it runs on: open <code>http://127.0.0.1:8081/admin</code> in a browser there.
           Or, in a terminal on it, run <code>hearth admin -person YOUR-NAME</code>.
         </p>
         <p class="faint small">That way nobody else on the network can make themselves the admin first.</p>

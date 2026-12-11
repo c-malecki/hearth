@@ -48,11 +48,17 @@ One table, `places`, holds the whole house as a tree (`parent_id`):
 | `level` | a building (a floor), or nothing (an area) | Main floor, Upstairs; Garage, Yard |
 | `room` | a level | Kitchen |
 | `spot` | a room or a level | Cat bowl (a point on the floor plan) |
-| `container` | a room, a level, a compartment, or another container | Hutch, Fridge, a bin on a shelf, the car |
+| `container` | a room or a level (furniture stands on the floor) | Hutch, Fridge, the car |
 | `compartment` | a container or a compartment | Left drawer; a shelf inside the left door |
 
 A container or spot sits right on a level when it's on the floor plan but in no room, like the car
 in a garage with no rooms drawn.
+
+**The depth stops at the furniture.**
+- No container goes inside another container or a compartment. A box in a drawer is an item
+  ("Box of hair ties").
+- A compartment may have one interior level (the hutch's Left door opens onto shelves). A
+  compartment inside a compartment can't be divided again (`app.SaveLayout`).
 
 Compartments are never added directly. They come from **layouts**.
 
@@ -143,3 +149,18 @@ off the plan, because its shape was drawn on the old level.
 | `role` | `overstock` for places that hold spares (answers mention them after the place in use) |
 | `template` | The template it started from |
 | `verified_at` | When someone last confirmed its contents (M3) |
+
+## Items
+
+`items` are what's kept in a place:
+- `place_id` (a compartment, a container (loose inside), a room or a spot: `domain.CanHoldItems`);
+- `name`;
+- an optional `count` (NULL when it isn't counted);
+- `sort` and `notes`.
+
+**Typing them in:** quick add takes one line per item. `items.ParseLine` reads "AA batteries x12",
+"AA batteries × 12", "AA batteries (12)" or "12 AA batteries" as a name with a count.
+
+**Nothing is lost.** When a layout change removes a compartment, its items move into the container,
+like everything else (`evacuate`). Removing a place with items inside asks first, and the question
+counts them.

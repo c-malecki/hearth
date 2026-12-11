@@ -16,12 +16,11 @@ import (
 //	   └─ container, spot (on the floor plan but in no room: the garage's rack)
 //	      └─ …
 //
-// Below a container:
+// Below a container, at most two levels of compartments, and then only items:
 //
 //	container
 //	└─ compartment (a drawer, door or shelf, from the container's layout)
-//	   ├─ compartment (inside a door: its shelves, from the door's own layout)
-//	   └─ container (a bin sitting on a shelf; a box can also sit loose in a container)
+//	   └─ compartment (inside a door: its shelves, from the door's own layout; not divided again)
 type PlaceKind string
 
 const (
@@ -46,7 +45,8 @@ func CanContain(parent, child PlaceKind) bool {
 	case Spot:
 		return parent == Room || parent == Level
 	case Container:
-		return parent == Room || parent == Level || parent == Compartment || parent == Container
+		// Containers are furniture: they stand in a room or on a floor. What's inside them is items.
+		return parent == Room || parent == Level
 	case Compartment:
 		return parent == Container || parent == Compartment
 	}

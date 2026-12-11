@@ -203,6 +203,9 @@ func TestAccessLevels(t *testing.T) {
 		{kid, "POST", "/places", room, 403, "not_admin"},
 		{robin, "PUT", "/people/" + robin, map[string]any{"name": "Robin", "color": "#db2777", "admin": true}, 403, "not_admin"},
 		{robin, "PUT", "/places/1/plan", map[string]any{"bounds": map[string]any{"w": 100, "h": 100}}, 403, "not_admin"},
+		{"", "POST", "/places/1/items", map[string]any{"lines": []string{"Tape"}}, 401, "who"},
+		{kid, "POST", "/places/1/items", map[string]any{"lines": []string{"Tape"}}, 403, "not_adult"},
+		{"99", "PUT", "/items/1", map[string]any{"name": "Tape"}, 401, "who"},
 	}
 	for _, c := range cases {
 		client.who = c.who
@@ -214,6 +217,30 @@ func TestAccessLevels(t *testing.T) {
 	// The admin's session is enough, with or without a picked person.
 	if code := ts.do("POST", "/places", room, nil); code != 201 {
 		t.Errorf("the admin adding a level: status %d", code)
+	}
+	var kitchen struct{ ID int }
+	ts.do("POST", "/places", map[string]any{"kind": "room", "name": "Kitchen", "parentId": 1}, &kitchen)
+	// An adult picked in a client changes items, but not the house.
+	client.who = robin
+	var added []struct {
+		ID    int
+		Name  string
+		Count *int
+	}
+	if code := client.do("POST", "/places/"+itoa(kitchen.ID)+"/items", map[string]any{"lines": []string{"Tape x3", "Scissors"}}, &added); code != 201 ||
+		len(added) != 2 || added[0].Name != "Tape" || *added[0].Count != 3 || added[1].Count != nil {
+		t.Fatalf("Robin adding items: status %d, %+v", code, added)
+	}
+	if code := client.do("PUT", "/items/"+itoa(added[0].ID), map[string]any{"placeId": kitchen.ID, "name": "Tape", "count": 2}, nil); code != 200 {
+		t.Errorf("Robin changing an item: status %d", code)
+	}
+	if code := client.do("DELETE", "/items/"+itoa(added[1].ID), nil, nil); code != 204 {
+		t.Errorf("Robin removing an item: status %d", code)
+	}
+	var all []map[string]any
+	client.do("GET", "/items", nil, &all)
+	if len(all) != 1 || all[0]["count"] != float64(2) {
+		t.Errorf("items = %v", all)
 	}
 }
 
