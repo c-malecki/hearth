@@ -206,6 +206,12 @@ func TestAccessLevels(t *testing.T) {
 		{"", "POST", "/places/1/items", map[string]any{"lines": []string{"Tape"}}, 401, "who"},
 		{kid, "POST", "/places/1/items", map[string]any{"lines": []string{"Tape"}}, 403, "not_adult"},
 		{"99", "PUT", "/items/1", map[string]any{"name": "Tape"}, 401, "who"},
+		{kid, "POST", "/places/1/show", nil, 403, "not_adult"},
+		{robin, "POST", "/nodes", map[string]any{"hwid": "c6-1", "name": "X"}, 403, "not_admin"},
+		{robin, "POST", "/nodes/virtual", map[string]any{"leds": 4}, 403, "not_admin"},
+		{robin, "PUT", "/nodes/1/leds/0", map[string]any{"placeId": 1}, 403, "not_admin"},
+		{robin, "POST", "/nodes/1/identify", nil, 403, "not_admin"},
+		{robin, "DELETE", "/nodes/1", nil, 403, "not_admin"},
 	}
 	for _, c := range cases {
 		client.who = c.who
@@ -236,6 +242,19 @@ func TestAccessLevels(t *testing.T) {
 	}
 	if code := client.do("DELETE", "/items/"+itoa(added[1].ID), nil, nil); code != 204 {
 		t.Errorf("Robin removing an item: status %d", code)
+	}
+	// An adult can Show me; anyone can see what's lit and which devices there are.
+	var shown struct{ Jewels int }
+	if code := client.do("POST", "/places/"+itoa(kitchen.ID)+"/show", nil, &shown); code != 200 || shown.Jewels != 0 {
+		t.Errorf("Robin showing the kitchen: status %d, %+v", code, shown)
+	}
+	var lit struct{ Signals []map[string]any }
+	if code := client.do("GET", "/signals", nil, &lit); code != 200 || len(lit.Signals) != 1 || lit.Signals[0]["color"] != "#db2777" {
+		t.Errorf("what's lit: status %d, %+v", code, lit)
+	}
+	var nodes struct{ Nodes, Waiting []any }
+	if code := client.do("GET", "/nodes", nil, &nodes); code != 200 || nodes.Nodes == nil || nodes.Waiting == nil {
+		t.Errorf("the devices: status %d, %+v", code, nodes)
 	}
 	var all []map[string]any
 	client.do("GET", "/items", nil, &all)

@@ -6,8 +6,9 @@
 // Furniture is arranged here too:
 // - placing: a container or spot being put down (just added, its tile's badge, or a tile dragged
 //   in) follows the pointer as an outline; a click puts it down, R turns it, Esc leaves it for later;
-// - Arrange mode (A): drag containers and spots to move them, R turns, Delete takes one off the map,
-//   Ctrl+Z undoes.
+// - Arrange mode (A): drag containers and spots to move them; drag out a box on the floor (or
+//   Shift-click) to select several and move them together; one selected shows handles to resize it;
+//   R turns, Delete takes them off the map, Ctrl+A selects everything, Ctrl+Z undoes.
 // Each change is saved right away as one plan save; the server puts the thing in the room it
 // stands in.
 import { HandMove } from '@vicons/tabler'
@@ -16,6 +17,7 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { errorText } from '@/api/client'
 import type { Geometry, Place } from '@/api/types'
 import {
+  boxBetween,
   center,
   centerAt,
   contains,
@@ -23,13 +25,17 @@ import {
   fit,
   ghostAt,
   moveTo,
+  overlaps,
   planItems,
+  resize,
   roomUnder,
   turn,
   type Box,
+  type Handle,
   type PlanItem,
 } from '@/features/plan/plan'
 import PlanSvg from '@/features/plan/PlanSvg.vue'
+import { useDevices } from '@/stores/devices'
 import { usePeople } from '@/stores/people'
 import { usePlaces } from '@/stores/places'
 import { glide } from './camera'
@@ -49,6 +55,7 @@ const emit = defineEmits<{ open: [id: number] }>()
 
 const places = usePlaces()
 const people = usePeople()
+const devices = useDevices()
 const message = useMessage()
 
 const box = ref<HTMLElement | null>(null)
@@ -88,12 +95,26 @@ watch(
 /** Where the pointer is on the plan (inches), while it's over the map. */
 const pointer = ref<{ x: number; y: number } | null>(null)
 const turns = ref(0)
-const selected = ref<string | null>(null)
+/** What's selected in Arrange mode: plan keys of containers and spots. */
+const selected = ref<string[]>([])
 const dropTarget = ref<string | null>(null)
-/** A drag in Arrange mode: the thing and where it is now. */
-const drag = ref<{ key: string; id: number; orig: Geometry; from: { x: number; y: number }; g: Geometry } | null>(null)
-/** Undo steps: what a place's geometry was before each change. */
-const undoStack = ref<{ id: number; geometry: Geometry | null }[]>([])
+type Pt = { x: number; y: number }
+/** A drag in Arrange mode: the thing grabbed, everything moving with it (the selection), and how
+ * far they've moved. */
+const drag = ref<{
+  grab: string
+  from: Pt
+  orig: Map<string, { id: number; g: Geometry }>
+  dx: number
+  dy: number
+} | null>(null)
+/** A resize in Arrange mode: one thing, by one of its handles. */
+const sizing = ref<{ key: string; id: number; handle: Handle; orig: Geometry; g: Geometry } | null>(null)
+/** A box being dragged out to select several. With Shift, it adds to what was already selected. */
+const marquee = ref<{ from: Pt; to: Pt; before: string[] } | null>(null)
+type Change = { id: number; geometry: Geometry | null }
+/** Undo steps: what the places' geometry was before each change. */
+const undoStack = ref<Change[][]>([])
 const saving = ref(false)
 
 const placingPlace = computed(() => {
@@ -102,12 +123,12 @@ const placingPlace = computed(() => {
 })
 watch(placing, () => (turns.value = 0))
 watch(arranging, (on) => {
-  if (!on) selected.value = null
+  if (!on) selected.value = []
 })
 watch(
   () => props.level.id,
   () => {
-    selected.value = null
+    selected.value = []
     undoStack.value = []
   },
 )
@@ -122,7 +143,13 @@ const items = computed<PlanItem[]>(() => {
   const d = drag.value
   const p = placingPlace.value
   let out = base.value
-  if (d) out = out.map((i) => (i.key === d.key ? { ...i, geometry: d.g } : i))
+  if (d)
+    out = out.map((i) => {
+      const o = d.orig.get(i.key)
+      return o ? { ...i, geometry: { ...o.g, x: o.g.x + d.dx, y: o.g.y + d.dy } } : i
+    })
+  const z = sizing.value
+  if (z) out = out.map((i) => (i.key === z.key ? { ...i, geometry: z.g } : i))
   if (p && pointer.value) {
     out = out.filter((i) => i.id !== p.id)
     out = [
@@ -148,6 +175,10 @@ function roomFor(g: Geometry, key: string) {
     g,
   )
 }
+/** Containers and spots on the map: what Arrange mode can pick up. */
+const movable = computed(() =>
+  base.value.filter((i) => (i.kind === 'container' || i.kind === 'spot') && i.id && i.geometry),
+)
 
 function toPlan(e: { clientX: number; clientY: number }) {
   return svg.value?.toPlan(e) ?? { x: 0, y: 0 }
@@ -164,22 +195,30 @@ function leave() {
   if (!drag.value) dropTarget.value = null
 }
 
-/** Saves one place's new geometry (null: off the map), remembering the old one for undo. */
-async function save(id: number, geometry: Geometry | null, undoable = true) {
-  const p = places.get(id)
-  if (!p) return
-  const before = p.geometry ?? null
+/** Saves new geometry for one or several places (null: off the map) as one plan save,
+ * remembering the old geometry for undo. */
+async function save(changes: Change[], undoable = true) {
+  changes = changes.filter((c) => places.get(c.id))
+  if (!changes.length) return
+  const before = changes.map((c) => ({ id: c.id, geometry: places.get(c.id)!.geometry ?? null }))
   const lv = props.level
   saving.value = true
   try {
     const res = await places.savePlan(lv.id, {
       bounds: lv.geometry ?? { shape: 'rect', x: 0, y: 0, ...bounds.value },
       shapes: lv.shapes ?? [],
-      places: [{ id, geometry }],
+      places: changes,
     })
-    if (undoable) undoStack.value.push({ id, geometry: before })
+    if (undoable) undoStack.value.push(before)
     if (res.moved.length) message.success(`Moved ${res.moved.join(', ')}`, { duration: 5000 })
-    else if (!geometry) message.info(`${p.name} is off the map; it's still in ${places.get(p.parentId)?.name}.`)
+    else if (changes.every((c) => !c.geometry)) {
+      const p = places.get(changes[0]!.id)!
+      message.info(
+        changes.length === 1
+          ? `${p.name} is off the map; it's still in ${places.get(p.parentId)?.name}.`
+          : `${changes.length} things are off the map; they're still in their rooms.`,
+      )
+    }
   } catch (e) {
     message.error(errorText(e))
   } finally {
@@ -198,7 +237,7 @@ function placeDown(e: PointerEvent) {
   const at = toPlan(e)
   placing.value = null
   dropTarget.value = null
-  save(p.id, ghostOf(p, at.x, at.y))
+  save([{ id: p.id, geometry: ghostOf(p, at.x, at.y) }])
 }
 function clickCapture(e: MouseEvent) {
   if (swallowClick) {
@@ -207,11 +246,26 @@ function clickCapture(e: MouseEvent) {
   }
 }
 
-function itemDown(e: PointerEvent, it: PlanItem) {
+function itemDown(e: PointerEvent, it: PlanItem, handle?: Handle) {
   if (!arranging.value || e.button !== 0) return
-  if ((it.kind !== 'container' && it.kind !== 'spot') || !it.id || !it.geometry) return
-  selected.value = it.key
-  drag.value = { key: it.key, id: it.id, orig: it.geometry, from: toPlan(e), g: it.geometry }
+  // Rooms and shapes don't move here: pressing on one starts a selection box, like the bare floor.
+  if ((it.kind !== 'container' && it.kind !== 'spot') || !it.id || !it.geometry) return startMarquee(e)
+  if (handle) {
+    sizing.value = { key: it.key, id: it.id, handle, orig: it.geometry, g: it.geometry }
+    window.addEventListener('pointermove', sizeMove)
+    window.addEventListener('pointerup', sizeUp, { once: true })
+    return
+  }
+  if (e.shiftKey) {
+    // Shift-click adds to the selection, or takes it back out.
+    const on = selected.value.includes(it.key)
+    selected.value = on ? selected.value.filter((k) => k !== it.key) : [...selected.value, it.key]
+    if (on) return
+  } else if (!selected.value.includes(it.key)) selected.value = [it.key]
+  // Everything selected moves with the one grabbed.
+  const orig = new Map<string, { id: number; g: Geometry }>()
+  for (const i of movable.value) if (selected.value.includes(i.key)) orig.set(i.key, { id: i.id!, g: i.geometry! })
+  drag.value = { grab: it.key, from: toPlan(e), orig, dx: 0, dy: 0 }
   window.addEventListener('pointermove', dragMove)
   window.addEventListener('pointerup', dragUp, { once: true })
 }
@@ -219,18 +273,61 @@ function dragMove(e: PointerEvent) {
   const d = drag.value
   if (!d) return
   const p = toPlan(e)
-  d.g = moveTo(d.orig, d.orig.x + p.x - d.from.x, d.orig.y + p.y - d.from.y, !e.altKey)
-  dropTarget.value = roomFor(d.g, d.key)?.key ?? null
+  // The one grabbed snaps to the grid; the rest keep their places around it.
+  const g = d.orig.get(d.grab)!.g
+  const to = moveTo(g, g.x + p.x - d.from.x, g.y + p.y - d.from.y, !e.altKey)
+  d.dx = to.x - g.x
+  d.dy = to.y - g.y
+  dropTarget.value = roomFor(to, d.grab)?.key ?? null
 }
 function dragUp() {
   window.removeEventListener('pointermove', dragMove)
   const d = drag.value
   dropTarget.value = null
   if (!d) return
-  const moved = d.g.x !== d.orig.x || d.g.y !== d.orig.y
-  // Keep it drawn where it was dropped until the save reloads the plan.
-  if (moved) save(d.id, d.g).finally(() => (drag.value = null))
+  // Keep them drawn where they were dropped until the save reloads the plan.
+  if (d.dx || d.dy)
+    save(
+      [...d.orig.values()].map((o) => ({ id: o.id, geometry: moveTo(o.g, o.g.x + d.dx, o.g.y + d.dy, false) })),
+    ).finally(() => (drag.value = null))
   else drag.value = null
+}
+
+function sizeMove(e: PointerEvent) {
+  const z = sizing.value
+  if (!z) return
+  const p = toPlan(e)
+  z.g = resize(z.orig, z.handle, p.x, p.y, !e.altKey, e.altKey ? 1 : 3)
+}
+function sizeUp() {
+  window.removeEventListener('pointermove', sizeMove)
+  const z = sizing.value
+  if (!z) return
+  const same = z.g.x === z.orig.x && z.g.y === z.orig.y && z.g.w === z.orig.w && z.g.h === z.orig.h
+  if (same) sizing.value = null
+  else save([{ id: z.id, geometry: z.g }]).finally(() => (sizing.value = null))
+}
+
+function startMarquee(e: PointerEvent) {
+  if (e.button !== 0) return
+  const at = toPlan(e)
+  marquee.value = { from: at, to: at, before: e.shiftKey ? selected.value : [] }
+  selected.value = marquee.value.before
+  window.addEventListener('pointermove', marqueeMove)
+  window.addEventListener('pointerup', marqueeUp, { once: true })
+}
+const marqueeBox = computed(() => (marquee.value ? boxBetween(marquee.value.from, marquee.value.to) : null))
+function marqueeMove(e: PointerEvent) {
+  const m = marquee.value
+  if (!m) return
+  m.to = toPlan(e)
+  const b = boxBetween(m.from, m.to)
+  const hits = movable.value.filter((i) => overlaps(b, i.geometry!)).map((i) => i.key)
+  selected.value = [...new Set([...m.before, ...hits])]
+}
+function marqueeUp() {
+  window.removeEventListener('pointermove', marqueeMove)
+  marquee.value = null
 }
 
 function click(it: PlanItem) {
@@ -238,16 +335,16 @@ function click(it: PlanItem) {
   if (it.id) emit('open', it.id)
   else emit('open', props.level.id) // a drawn shape: back to the floor
 }
-function bgDown() {
-  if (arranging.value) selected.value = null
+function bgDown(e: PointerEvent) {
+  if (arranging.value) startMarquee(e)
   else emit('open', props.level.id)
 }
 
-const selectedItem = computed(() => base.value.find((i) => i.key === selected.value && i.geometry))
+const selectedItems = computed(() => movable.value.filter((i) => selected.value.includes(i.key)))
 
 async function undo() {
   const step = undoStack.value.pop()
-  if (step) await save(step.id, step.geometry, false)
+  if (step) await save(step, false)
 }
 
 function keys(e: KeyboardEvent) {
@@ -258,6 +355,11 @@ function keys(e: KeyboardEvent) {
   if ((e.ctrlKey || e.metaKey) && k === 'z' && arranging.value && !e.shiftKey) {
     e.preventDefault()
     undo()
+    return
+  }
+  if ((e.ctrlKey || e.metaKey) && k === 'a' && arranging.value) {
+    e.preventDefault()
+    selected.value = movable.value.map((i) => i.key)
     return
   }
   if (e.ctrlKey || e.metaKey || e.altKey) return
@@ -274,17 +376,18 @@ function keys(e: KeyboardEvent) {
   if (k === 'a') {
     arranging.value = !arranging.value
   } else if (arranging.value) {
-    const it = selectedItem.value
+    const sel = selectedItems.value
     if (k === 'escape') {
       e.preventDefault()
-      if (selected.value) selected.value = null
+      if (selected.value.length) selected.value = []
       else arranging.value = false
-    } else if (k === 'r' && it?.id) {
-      save(it.id, turn(it.geometry!))
-    } else if ((k === 'delete' || k === 'backspace') && it?.id) {
+    } else if (k === 'r' && sel.length) {
+      // Each turns about its own middle.
+      save(sel.map((i) => ({ id: i.id!, geometry: turn(i.geometry!) })))
+    } else if ((k === 'delete' || k === 'backspace') && sel.length) {
       e.preventDefault()
-      selected.value = null
-      save(it.id, null)
+      selected.value = []
+      save(sel.map((i) => ({ id: i.id!, geometry: null })))
     }
   }
 }
@@ -308,7 +411,7 @@ function drop(e: DragEvent) {
   }
   const at = toPlan(e)
   placing.value = null
-  save(p.id, p.geometry ? centerAt(p.geometry, at.x, at.y) : ghostOf(p, at.x, at.y))
+  save([{ id: p.id, geometry: p.geometry ? centerAt(p.geometry, at.x, at.y) : ghostOf(p, at.x, at.y) }])
 }
 
 onMounted(() => {
@@ -328,6 +431,8 @@ onBeforeUnmount(() => {
   stop?.()
   window.removeEventListener('keydown', keys)
   window.removeEventListener('pointermove', dragMove)
+  window.removeEventListener('pointermove', marqueeMove)
+  window.removeEventListener('pointermove', sizeMove)
   placing.value = null
   arranging.value = false
 })
@@ -345,6 +450,18 @@ const bright = computed(() => {
       return contains(r.geometry!, c.x, c.y)
     })
     .map((i) => i.key)
+})
+/** What's being shown (Show me) glows in the color of whoever asked: the place itself if it's on the
+ * map, else the container or room it's in. */
+const lit = computed(() => {
+  const out: Record<string, string> = {}
+  const onMap = new Set(base.value.filter((i) => i.geometry && i.id).map((i) => i.id!))
+  for (const s of devices.lit.signals) {
+    let p = places.get(s.placeId)
+    for (let n = 0; p && !onMap.has(p.id) && n < 8; n++) p = places.get(p.parentId)
+    if (p) out[`p${p.id}`] = s.color
+  }
+  return out
 })
 const highlight = computed(() => {
   const keys = props.glow.map((id) => `p${id}`)
@@ -373,10 +490,13 @@ const highlight = computed(() => {
       :view-box="view"
       :highlight="highlight"
       :bright="bright"
-      :selected="arranging ? selected : null"
+      :selected="arranging && selected.length === 1 ? selected[0] : null"
+      :marked="arranging && selected.length > 1 ? selected : []"
+      :marquee="marqueeBox"
+      :floor-color="level.color"
+      :lit="lit"
       :drop-target="dropTarget"
       :editable="arranging"
-      :handles="false"
       clickable
       @item-down="itemDown"
       @item-click="click"
@@ -387,7 +507,10 @@ const highlight = computed(() => {
       later
     </p>
     <p v-else-if="arranging" class="bar" role="status">
-      Drag to move · <kbd>R</kbd> turns · <kbd>Delete</kbd> takes it off the map · <kbd>Ctrl Z</kbd> undoes
+      <template v-if="selected.length > 1">{{ selected.length }} selected · drag one to move them all · </template>
+      <template v-else-if="selected.length === 1">Drag to move · handles resize · </template>
+      <template v-else>Drag to move · drag on the floor to select several · </template>
+      <kbd>R</kbd> turns · <kbd>Delete</kbd> takes off the map · <kbd>Ctrl Z</kbd> undoes
     </p>
     <n-button
       class="arrange"

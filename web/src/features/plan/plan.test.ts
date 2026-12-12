@@ -6,7 +6,14 @@ import {
   drawOrder,
   feet,
   fit,
+  boxBetween,
+  carried,
+  inside,
+  onWall,
+  wallsOf,
   floatLabel,
+  overlaps,
+  wrapLabel,
   footprint,
   ghostAt,
   moveTo,
@@ -107,12 +114,12 @@ describe('floating labels', () => {
   it('gives a turned, narrow container its full name, centered', () => {
     // 18 inches wide at half an inch per pixel is 36 px: too narrow for the name, which floats over.
     const l = floatLabel(hutch, hutch.geometry!, 0.5)
-    expect(l).toMatchObject({ text: '🗄️ Hutch', x: 9, y: 20 })
+    expect(l).toMatchObject({ lines: ['🗄️ Hutch'], x: 9, y: 20 })
   })
   it('shows only the icon when the object is tiny on screen', () => {
-    expect(floatLabel(hutch, hutch.geometry!, 4).text).toBe('🗄️')
+    expect(floatLabel(hutch, hutch.geometry!, 4).lines).toEqual(['🗄️'])
   })
-  it("floats a spot's name above it, and cuts very long names", () => {
+  it("floats a spot's name above it, and wraps long names onto two lines", () => {
     const spot: PlanItem = {
       key: 'p2',
       kind: 'spot',
@@ -122,10 +129,21 @@ describe('floating labels', () => {
       geometry: rect(100, 100, 18, 18),
     }
     const l = floatLabel(spot, spot.geometry!, 0.5)
-    expect(l.text).toBe('Cat bowl')
+    expect(l.lines).toEqual(['Cat bowl'])
     expect(l.y).toBeLessThan(100)
     const long = { ...hutch, name: 'The very long name of a cabinet in the hall' }
-    expect(Array.from(floatLabel(long, long.geometry!, 0.5).text)).toHaveLength(28)
+    const w = floatLabel(long, long.geometry!, 0.5)
+    expect(w.lines).toHaveLength(2)
+    expect(w.lines[1]).toMatch(/…$/)
+    // Two lines sit evenly about the middle.
+    expect(w.y).toBeCloseTo(20 - w.lh / 2)
+  })
+  it('wraps at spaces, breaks words too long for a line, and ends past two lines with …', () => {
+    expect(wrapLabel('Kitchen cabinet', 10)).toEqual(['Kitchen', 'cabinet'])
+    expect(wrapLabel('Hall closet', 18)).toEqual(['Hall closet'])
+    expect(wrapLabel('Supercalifragilistic', 10)).toEqual(['Supercalif', 'ragilistic'])
+    expect(wrapLabel('Big blue tote of winter hats and gloves', 12)).toEqual(['Big blue', 'tote of…'])
+    expect(wrapLabel('Coats and boots by door', 10)).toEqual(['Coats and', 'boots by…'])
   })
 })
 
@@ -140,5 +158,53 @@ describe('putting something down', () => {
   })
   it('makes a spot a small circle', () => {
     expect(ghostAt('spot', null, 'front', 30, 30)).toMatchObject({ shape: 'ellipse', w: 18, h: 18 })
+  })
+})
+
+describe('selecting with a box', () => {
+  it('spans two corners either way, and picks up whatever it touches', () => {
+    expect(boxBetween({ x: 10, y: 40 }, { x: 0, y: 20 })).toEqual({ x: 0, y: 20, w: 10, h: 20 })
+    const b = { x: 0, y: 0, w: 10, h: 10 }
+    expect(overlaps(b, { x: 8, y: 8, w: 20, h: 20 })).toBe(true)
+    expect(overlaps(b, { x: 11, y: 0, w: 5, h: 5 })).toBe(false)
+  })
+})
+
+describe('doorways and windows', () => {
+  const kitchen: PlanItem = {
+    key: 'p1',
+    id: 1,
+    kind: 'room',
+    name: 'Kitchen',
+    icon: '',
+    color: '',
+    geometry: rect(0, 0, 120, 96),
+  }
+  const walls = wallsOf([kitchen], { w: 240, h: 192 })
+  it('lie along the nearest wall, centered where clicked, never past its ends', () => {
+    // Clicked just inside the kitchen's bottom wall (y 96): a 36-inch doorway along it.
+    expect(onWall(36, 60, 92, walls, 24)).toEqual({ shape: 'rect', x: 42, y: 93, w: 36, h: 6 })
+    // Near the right wall (x 120), close to its top end: it stops at the corner.
+    expect(onWall(36, 116, 10, walls, 24)).toEqual({ shape: 'rect', x: 117, y: 0, w: 6, h: 36 })
+    // Out in the middle of the room: no wall within reach.
+    expect(onWall(36, 60, 48, walls, 24)).toBeUndefined()
+  })
+  it("move with their room, as do the room's furniture and objects, but not the neighbor's", () => {
+    const items: PlanItem[] = [
+      kitchen,
+      { key: 'p2', id: 2, kind: 'room', name: 'Den', icon: '', color: '', geometry: rect(120, 0, 120, 96) },
+      { key: 'p3', id: 3, kind: 'container', name: 'Hutch', icon: '', color: '', geometry: rect(0, 40, 18, 40) },
+      { key: 'p4', id: 4, kind: 'container', name: 'Desk', icon: '', color: '', geometry: rect(150, 10, 40, 20) },
+      { key: 's1', kind: 'shape', name: 'Island', icon: '', color: '', geometry: rect(40, 30, 40, 24) },
+      { key: 's2', kind: 'shape', opening: 'door', name: '', icon: '', color: '', geometry: rect(42, 93, 36, 6) },
+      { key: 's3', kind: 'shape', opening: 'window', name: '', icon: '', color: '', geometry: rect(237, 20, 6, 36) },
+    ]
+    const roomOf: Record<string, string> = { p3: 'p1', p4: 'p2' }
+    expect(carried(items, ['p1'], (i) => roomOf[i.key]).sort()).toEqual(['p3', 's1', 's2'])
+    expect(carried(items, ['p2'], (i) => roomOf[i.key]).sort()).toEqual(['p4', 's3'])
+  })
+  it('a selection box picks only what lies wholly inside it', () => {
+    expect(inside({ x: 0, y: 0, w: 100, h: 100 }, { x: 10, y: 10, w: 20, h: 20 })).toBe(true)
+    expect(inside({ x: 0, y: 0, w: 100, h: 100 }, { x: 90, y: 10, w: 20, h: 20 })).toBe(false)
   })
 })

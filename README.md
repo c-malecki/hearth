@@ -26,8 +26,8 @@ in the browser:**
 | M2 · Places + container editor | ✅ done |
 | M2.5 · Admin dashboard and roles | ✅ done |
 | M5 · Floor plans (moved ahead) | ✅ done: check-in |
-| M3 · Items + Ask | next |
-| M4 · Virtual hardware + live controls | |
+| M4 · Jewels: Show me, Devices, virtual node, MQTT (lights only) | ✅ hub side done; firmware next |
+| M3 · Items + Ask | items done; Ask next |
 | M6 · Finish the cut | |
 
 ## Quick start

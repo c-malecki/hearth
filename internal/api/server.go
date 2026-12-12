@@ -97,6 +97,19 @@ func (s *Server) routes() []route {
 		{"POST", "/api/v1/places/{id}/items", adult, s.addItems},
 		{"PUT", "/api/v1/items/{id}", adult, s.saveItem},
 		{"DELETE", "/api/v1/items/{id}", adult, s.deleteItem},
+
+		{"POST", "/api/v1/places/{id}/show", adult, s.showPlace},
+		{"DELETE", "/api/v1/places/{id}/show", adult, s.stopShowing},
+		{"GET", "/api/v1/signals", open, s.listLit},
+
+		{"GET", "/api/v1/nodes", open, s.listNodes},
+		{"POST", "/api/v1/nodes", admin, s.adoptNode},
+		{"POST", "/api/v1/nodes/virtual", admin, s.addVirtualNode},
+		{"PUT", "/api/v1/nodes/{id}", admin, s.saveNode},
+		{"DELETE", "/api/v1/nodes/{id}", admin, s.deleteNode},
+		{"PUT", "/api/v1/nodes/{id}/leds/{led}", admin, s.mapLED},
+		{"POST", "/api/v1/nodes/{id}/identify", admin, s.identifyNode},
+		{"POST", "/api/v1/nodes/{id}/map-step", admin, s.mapStep},
 	}
 }
 

@@ -101,38 +101,60 @@ test('Arrange mode moves furniture between rooms, and undo moves it back', async
   await expect(window(page, 'Hutch')).toBeVisible()
 })
 
-test("the floor plan editor's tiles: drag what isn't placed, click a preset", async ({ page }) => {
+test('in Arrange mode, one selected thing resizes by its handles', async ({ page }) => {
   await signIn(page)
-  await page.getByRole('tab', { name: 'Upstairs' }).click()
-  await page.locator('.stage svg.plan .item[data-name="Kid A\'s room"]').click({ position: { x: 30, y: 60 } })
-  await addContainer(page, "Kid A's room", /Nightstand/, 'Nightstand')
-  await page.keyboard.press('Escape') // not now
-  await page.getByRole('button', { name: 'Edit floor plan' }).click()
-  await expect(page.getByRole('heading', { name: /Floor plan/ })).toBeVisible()
+  await page.getByRole('button', { name: 'Arrange' }).click()
+  const hutch = onMap(page, 'Hutch')
+  const body = hutch.locator('.body')
+  await hutch.click()
+  const h0 = Number(await body.getAttribute('height'))
+  const handle = page.locator('.stage svg.plan .selection .handle[data-handle="s"]')
+  const b = (await handle.boundingBox())!
+  await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2)
+  await page.mouse.down()
+  const to = await screen(page, 9, 96 + h0 + 12)
+  await page.mouse.move(b.x + b.width / 2, to.y, { steps: 6 })
+  await page.mouse.up()
+  // The bottom edge snaps to the 6-inch grid.
+  const h1 = Math.round((96 + h0 + 12) / 6) * 6 - 96
+  await expect(body).toHaveAttribute('height', String(h1))
+  await page.reload()
+  await expect(onMap(page, 'Hutch').locator('.body')).toHaveAttribute('height', String(h1))
+})
 
-  const palette = page.locator('.palette')
-  await expect(palette).toContainText('To place')
-  const canvas = page.locator('.canvas svg')
-  const box = (await canvas.boundingBox())!
-  const a = await screen(page, 40, 60, '.canvas svg')
-  await palette
-    .locator('[data-slot="Nightstand"]')
-    .dragTo(canvas, { targetPosition: { x: a.x - box.x, y: a.y - box.y } })
-  await expect(page.locator('.canvas svg .item[data-name="Nightstand"]')).toBeVisible()
-  await expect(palette).not.toContainText('To place')
+test('a box dragged out on the floor selects several, and they move together', async ({ page }) => {
+  await signIn(page)
+  await page.getByRole('button', { name: 'Arrange' }).click()
+  // Box the hutch and the coffee cabinet along the kitchen's west wall.
+  const hutch = onMap(page, 'Hutch')
+  const coffee = onMap(page, 'Coffee cabinet')
+  const h = (await hutch.boundingBox())!
+  const c = (await coffee.boundingBox())!
+  const left = Math.min(h.x, c.x) - 4
+  const top = Math.min(h.y, c.y) - 4
+  const right = Math.max(h.x + h.width, c.x + c.width) + 4
+  const bottom = Math.max(h.y + h.height, c.y + c.height) + 4
+  await page.mouse.move(right + 30, bottom + 30)
+  await page.mouse.down()
+  await page.mouse.move((left + right) / 2, (top + bottom) / 2, { steps: 4 })
+  await page.mouse.move(left, top, { steps: 4 })
+  await expect(page.locator('.stage svg.plan .marquee')).toBeVisible()
+  await page.mouse.up()
+  const marked = page.locator('.stage svg.plan [data-testid="marked"] .outline')
+  await expect(marked).toHaveCount(2)
+  await expect(page.locator('.stage .bar')).toContainText('2 selected')
 
-  await page.getByRole('button', { name: 'Container…' }).click()
-  await page.getByRole('radio', { name: /Toy bin organizer/ }).click()
-  const c = await screen(page, 120, 120, '.canvas svg')
-  await expect(page.locator('.gallery-pop')).toBeHidden()
-  await page.mouse.move(c.x - 10, c.y - 10)
-  await page.mouse.move(c.x, c.y)
-  await expect(page.locator('.canvas svg .item[data-key="__ghost"]')).toBeVisible()
-  await page.mouse.click(c.x, c.y)
-  await expect(page.locator('.inspector')).toContainText("Will be in Kid A's room")
+  // Drag one; both go into the living room (the coffee cabinet keeps its place, 66" above the hutch).
+  await page.mouse.move(h.x + h.width / 2, h.y + h.height / 2)
+  await page.mouse.down()
+  const to = await screen(page, 300, 160)
+  await page.mouse.move(to.x, to.y, { steps: 8 })
+  await page.mouse.up()
+  await expect(page.getByText(/Moved .*Hutch → Living room/)).toBeVisible()
+  await expect(page.getByText(/Coffee cabinet → Living room/)).toBeVisible()
 
-  await page.getByRole('button', { name: 'Save' }).click()
-  await expect(page.getByRole('tab', { name: 'Upstairs', selected: true })).toBeVisible()
-  await expect(onMap(page, 'Nightstand')).toBeVisible()
-  await expect(onMap(page, 'Toy bin organizer')).toBeVisible()
+  // One undo puts both back.
+  await page.keyboard.press('Control+z')
+  await expect(page.getByText(/Hutch → Kitchen/)).toBeVisible()
+  await expect(page.getByText(/Coffee cabinet → Kitchen/)).toBeVisible()
 })

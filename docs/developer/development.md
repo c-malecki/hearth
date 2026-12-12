@@ -6,7 +6,7 @@ You need Go 1.27+, Node 26+ and Google Chrome (for the end-to-end tests).
 |---|---|
 | `make` | Builds `./hearth` with the web app embedded |
 | `make dev` | Runs the Go server on :8081 and Vite on :5173 (open :5173; it hot-reloads and proxies `/api`) |
-| `make demo` | A fresh made-up household in `./demo-data`, served on :8081 (sign in as Sam, passphrase `hearth-demo`) |
+| `make demo` | A fresh made-up household in `./demo-data`, served on :8081 (sign in as Sam, passphrase `hearth-demo`), with a virtual jewel node on the hutch |
 | `make check` | gofmt, `go vet`, Go tests, `vue-tsc`, Vitest, ESLint and Prettier |
 | `make e2e` | Builds, then runs Playwright in Chrome against a fresh demo on :8099 (desktop + a narrow 390px window) |
 | `make api-types` | Regenerates `web/src/api/schema.d.ts` after changing `internal/api/openapi.yaml` |
@@ -27,9 +27,21 @@ You need Go 1.27+, Node 26+ and Google Chrome (for the end-to-end tests).
 
 ## Trying it
 
-Run `make demo`, then open these side by side:
-- `http://127.0.0.1:8081/admin`: the dashboard. Sign in as Sam with the passphrase `hearth-demo`.
-- `/virtual`: the virtual house (click **Start sound** once).
+Run `make demo`, then open `http://127.0.0.1:8081/admin`: the dashboard. Sign in as Sam with the
+passphrase `hearth-demo`.
+- **Show me:** open the Hutch, then the Left door, and click **Show me**. The demo's virtual
+  "Hutch jewels" node lights its jewel on the left door. You can see it on the hutch's front and
+  on the Devices page.
+- **A new node:** on Devices, **Add a virtual node**, adopt it onto a container, and **Map jewels**.
+
+## Devices and MQTT
+
+- The hub's MQTT broker listens on `:1883` (`-mqtt`). Jewel nodes on the home network connect
+  there; the protocol is in `device-protocol.md`.
+- Only one hub can have the port: a second one (`make demo` while `make serve` runs) logs "devices
+  are off" and runs without them. Give it another port with `-mqtt :1884`, or turn devices off with
+  `-mqtt ""`.
+- The e2e tests use `127.0.0.1:18899`.
 
 ## Admins and the first sign-in
 

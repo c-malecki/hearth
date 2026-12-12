@@ -33,6 +33,8 @@ paths:
       description: |
         `?topic=events&topic=signals&topic=node:3`. Each message is a `data:` line holding a
         LiveMessage. `event: ready` comes first; `event: resync` means messages were missed.
+        Topics: `events` (every logged event), `signals` (what's lit changed: a Lit), `nodes` (a
+        device came, went or changed), `node:<id>` (a virtual node's jewels: VirtualJewels).
       parameters:
         - { name: topic, in: query, required: true, schema: { type: array, items: { type: string } } }
       responses:
@@ -327,6 +329,151 @@ paths:
         - { name: id, in: path, required: true, schema: { type: integer } }
       responses:
         "204": { description: Removed }
+  /places/{id}/show:
+    post:
+      summary: Show me - light the jewels that mark a place in your color for 30 seconds (adult)
+      description: |
+        The jewels mapped to the place, else those of places inside it (a whole container), else
+        those of the nearest place around it. With none, the place is still marked as shown.
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "200":
+          description: How many jewels lit, and until when
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Showing" }
+    delete:
+      summary: Stop showing a place (adult)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "204": { description: Stopped }
+  /signals:
+    get:
+      summary: What's being shown now
+      responses:
+        "200":
+          description: The signals in force and every lit jewel
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Lit" }
+  /nodes:
+    get:
+      summary: Device nodes, the ones waiting to be adopted, and where nodes connect
+      responses:
+        "200":
+          description: Nodes
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/NodeList" }
+    post:
+      summary: Adopt a node that's waiting; it's sent a token to sign in with (admin)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [hwid, name, placeId]
+              properties:
+                hwid: { type: string }
+                name: { type: string }
+                placeId: { type: integer, description: The container its jewels are on (0 for none yet) }
+      responses:
+        "201":
+          description: Adopted
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Node" }
+  /nodes/virtual:
+    post:
+      summary: Start a virtual node, which waits to be adopted like a real one (admin)
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [leds]
+              properties:
+                leds: { type: integer }
+      responses:
+        "201":
+          description: Its id
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [hwid]
+                properties:
+                  hwid: { type: string }
+  /nodes/{id}:
+    put:
+      summary: Rename a node, or say which container it's on (a new one forgets the jewels' mapping) (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, placeId]
+              properties:
+                name: { type: string }
+                placeId: { type: integer }
+      responses:
+        "200":
+          description: Changed
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Node" }
+    delete:
+      summary: Remove a node; a real one forgets its token, a virtual one stops (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "204": { description: Removed }
+  /nodes/{id}/leds/{led}:
+    put:
+      summary: Say which drawer or door a jewel is on (placeId 0 unmaps it) (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+        - { name: led, in: path, required: true, schema: { type: integer }, description: From 0 }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [placeId]
+              properties:
+                placeId: { type: integer }
+      responses:
+        "200":
+          description: The node with its jewels' mapping
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Node" }
+  /nodes/{id}/identify:
+    post:
+      summary: Blink all of a node's jewels for a few seconds (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      responses:
+        "204": { description: Sent }
+  /nodes/{id}/map-step:
+    post:
+      summary: Light only one jewel (white) while mapping; led null goes back to normal (admin)
+      parameters:
+        - { name: id, in: path, required: true, schema: { type: integer } }
+      requestBody:
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [led]
+              properties:
+                led: { type: [integer, "null"] }
+      responses:
+        "204": { description: Sent }
   /templates:
     get:
       summary: Ready-made containers
@@ -424,6 +571,7 @@ components:
           required: [key, label, color]
           properties:
             key: { type: string }
+            kind: { type: string, enum: ["", door, window], description: "An object on the floor (empty, the default), or an opening along a room's wall" }
             label: { type: string }
             color: { type: string }
             solid: { type: boolean, description: Drawn opaque, for furniture that takes up the floor (a couch) }
@@ -439,6 +587,7 @@ components:
         icon: { type: string }
         template: { type: string }
         geometry: { oneOf: [{ $ref: "#/components/schemas/Geometry" }, { type: "null" }], description: null takes it off the plan }
+        color: { type: string, description: "A room's new color (empty for none); left out, it keeps its color" }
     PlanChange:
       type: object
       required: [bounds, shapes, places]
@@ -446,6 +595,7 @@ components:
         bounds: { $ref: "#/components/schemas/Geometry" }
         shapes: { type: array, items: { $ref: "#/components/schemas/PlanShape" } }
         places: { type: array, items: { $ref: "#/components/schemas/PlanPlace" } }
+        color: { type: string, description: "The floor's new color (empty for plain); left out, it keeps its color" }
     PlanResult:
       type: object
       required: [level, added, moved]
@@ -550,6 +700,90 @@ components:
         name: { type: string }
         count: { type: [integer, "null"] }
         notes: { type: string }
+    Showing:
+      type: object
+      required: [jewels, until]
+      properties:
+        jewels: { type: integer, description: How many jewels lit (0 when none marks the place yet) }
+        until: { type: string, format: date-time }
+    Signal:
+      type: object
+      required: [key, placeId, personId, pattern, color, until]
+      properties:
+        key: { type: string }
+        placeId: { type: integer }
+        personId: { type: integer }
+        pattern: { $ref: "#/components/schemas/Pattern" }
+        color: { type: string }
+        until: { type: string, format: date-time }
+    LitLED:
+      type: object
+      required: [nodeId, led, pattern, color, until]
+      properties:
+        nodeId: { type: integer }
+        led: { type: integer }
+        pattern: { $ref: "#/components/schemas/Pattern" }
+        color: { type: string }
+        until: { type: string, format: date-time }
+    Lit:
+      type: object
+      required: [signals, leds]
+      properties:
+        signals: { type: array, items: { $ref: "#/components/schemas/Signal" } }
+        leds: { type: array, items: { $ref: "#/components/schemas/LitLED" } }
+    Pattern: { type: string, enum: ["off", glow, breathe, flash] }
+    Segment:
+      type: object
+      required: [led, placeId]
+      properties:
+        led: { type: integer }
+        placeId: { type: integer }
+    VirtualJewels:
+      type: object
+      description: What a virtual node's jewels show
+      required: [mode, leds]
+      properties:
+        mode: { type: string, enum: ["", identify, map] }
+        leds:
+          type: array
+          items:
+            type: object
+            required: [led, pattern, color]
+            properties:
+              led: { type: integer }
+              pattern: { $ref: "#/components/schemas/Pattern" }
+              color: { type: string }
+    Node:
+      type: object
+      required: [id, hwid, name, virtual, leds, placeId, firmware, lastSeen, online, segments]
+      properties:
+        id: { type: integer }
+        hwid: { type: string }
+        name: { type: string }
+        virtual: { type: boolean }
+        leds: { type: integer }
+        placeId: { type: integer, description: The container its jewels are on (0 not said yet) }
+        firmware: { type: string }
+        lastSeen: { type: [string, "null"], format: date-time }
+        online: { type: boolean }
+        segments: { type: array, items: { $ref: "#/components/schemas/Segment" } }
+        jewels: { $ref: "#/components/schemas/VirtualJewels" }
+    Waiting:
+      type: object
+      required: [hwid, firmware, leds, virtual, seen]
+      properties:
+        hwid: { type: string }
+        firmware: { type: string }
+        leds: { type: integer }
+        virtual: { type: boolean }
+        seen: { type: string, format: date-time }
+    NodeList:
+      type: object
+      required: [nodes, waiting, mqtt]
+      properties:
+        nodes: { type: array, items: { $ref: "#/components/schemas/Node" } }
+        waiting: { type: array, items: { $ref: "#/components/schemas/Waiting" } }
+        mqtt: { type: string, description: Where nodes connect ("" when devices are off) }
     Error:
       type: object
       required: [error]

@@ -25,6 +25,8 @@ type PlanPlace struct {
 	Icon     string           `json:"icon"`
 	Template string           `json:"template"`
 	Geometry *domain.Geometry `json:"geometry"`
+	// Color, when set, is a room's new color ("" for none); nil keeps it.
+	Color *string `json:"color,omitempty"`
 }
 
 // PlanChange is a whole floor plan. Places on the level that aren't listed keep their geometry.
@@ -32,6 +34,8 @@ type PlanChange struct {
 	Bounds domain.Geometry    `json:"bounds"`
 	Shapes []domain.PlanShape `json:"shapes"`
 	Places []PlanPlace        `json:"places"`
+	// Color, when set, is the floor's new color ("" for plain); nil keeps it.
+	Color *string `json:"color,omitempty"`
 }
 
 // PlanResult says what a plan save did.
@@ -62,6 +66,9 @@ func (a *App) SavePlan(ctx context.Context, who domain.Actor, levelID domain.ID,
 		bounds := ch.Bounds
 		bounds.Shape, bounds.X, bounds.Y, bounds.Front = domain.Rect, 0, 0, ""
 		level.Geometry, level.Shapes = &bounds, ch.Shapes
+		if ch.Color != nil {
+			level.Color = *ch.Color
+		}
 		if err := level.Clean(); err != nil {
 			return err
 		}
@@ -130,6 +137,9 @@ func (a *App) SavePlan(ctx context.Context, who domain.Actor, levelID domain.ID,
 						return domain.Invalid(field, "that place isn't a room, container or spot on this floor")
 					}
 					p.Geometry = pp.Geometry
+					if pp.Color != nil && p.Kind == domain.Room {
+						p.Color = *pp.Color
+					}
 					changed[p.ID] = true
 					continue
 				}
@@ -150,8 +160,12 @@ func (a *App) SavePlan(ctx context.Context, who domain.Actor, levelID domain.ID,
 						parent = r
 					}
 				}
+				color := ""
+				if pp.Color != nil && pp.Kind == domain.Room {
+					color = *pp.Color
+				}
 				p, err := addPlace(tx, NewPlace{ParentID: parent, Kind: pp.Kind, Name: pp.Name, Icon: pp.Icon,
-					Template: pp.Template}, pp.Geometry)
+					Color: color, Template: pp.Template}, pp.Geometry)
 				if err != nil {
 					if ve, ok := err.(*domain.ValidationError); ok && ve.Field == "name" {
 						return domain.Invalid(field, "give every new "+string(pp.Kind)+" a name")

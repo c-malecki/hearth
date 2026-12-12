@@ -35,7 +35,7 @@ export default defineConfig({
     },
   ],
   webServer: {
-    command: `rm -rf ${data} && ../hearth seed-demo -data ${data} && ../hearth -addr 127.0.0.1:${port} -data ${data}`,
+    command: `rm -rf ${data} && ../hearth seed-demo -data ${data} && ../hearth -addr 127.0.0.1:${port} -data ${data} -mqtt 127.0.0.1:18899`,
     url: `http://127.0.0.1:${port}/api/v1/status`,
     reuseExistingServer: false,
     timeout: 30_000,

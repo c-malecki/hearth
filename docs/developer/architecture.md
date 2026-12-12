@@ -2,7 +2,8 @@
 
 Hearth is one Go program (the **hub**) that serves a JSON API, a live message stream and an
 embedded single-page web app, with all data in one SQLite file. It runs on an always-on home
-computer. Browsers, phones and (from cut 4) ESP32 nodes are its satellites.
+computer. Browsers, phones and ESP32 jewel nodes are its satellites; the nodes connect to an MQTT
+broker built into the hub (`docs/developer/device-protocol.md`).
 
 ```
 One Vue web app, by surface:
@@ -27,7 +28,8 @@ The Go code is in layers. Each layer only calls the one below it:
 |---|---|---|---|
 | HTTP | `internal/api` | requests, JSON, the SSE stream, status codes | SQL, business rules |
 | Use cases | `internal/app` | what a person or device can do; transactions across records | HTTP |
-| Logic | `internal/layout` (split trees, automatic names, templates); `internal/geom` (floor plans: which room a container stands in, turning, footprints); `search`, `ask`, `signals` arrive in M3–M4 | pure functions over domain types | storage, HTTP |
+| Logic | `internal/layout` (split trees, automatic names, templates); `internal/geom` (floor plans: which room a container stands in, turning, footprints); `internal/signals` (what every jewel shows: priorities, timeouts); `search` and `ask` arrive in M3 | pure functions over domain types | storage, HTTP |
+| Devices | `internal/devices` | which jewels mark a place (pure), the MQTT messages, the embedded broker, the virtual node | HTTP, SQL |
 | Records | `internal/domain` | the records and their own invariants | everything else |
 | Storage | `internal/store` | SQL, migrations, the event log | HTTP, use cases |
 | Live | `internal/live` | fanning messages out to subscribers | everything else |
@@ -38,8 +40,17 @@ The Go code is in layers. Each layer only calls the one below it:
   logs events (`Tx.Log`). The transaction commits.
 - **Live updates.** After a write commits, its events are published to the `live` broker on the
   `events` topic. The API's `/api/v1/stream` endpoint relays topics to browsers as Server-Sent
-  Events. Device commands use `node:<id>` topics (M4); the same messages go over MQTT to real nodes
-  in cut 4.
+  Events:
+  - `signals`: what's lit changed;
+  - `nodes`: a device came, went or changed;
+  - `node:<id>`: what a virtual node's jewels show.
+- **Devices.** `serve` starts the MQTT broker (`-mqtt :1883`; if it can't, the hub still runs, with
+  devices off). The app keeps the live device state:
+  - who's online, and who's waiting to be adopted;
+  - the signals in force.
+
+  On every change it sends each connected node its new `state`, and a timer re-resolves when the next
+  signal ends (`app/devices.go`).
 - **Errors** travel back as `domain.ValidationError`, `domain.ConflictError`, `domain.ErrNotFound`
   or `app.ErrNoPerson`. `api.writeError` maps them to HTTP statuses and one JSON error shape.
 - **The logic packages are pure.** They take domain records and return results, so they're simple to
@@ -103,7 +114,11 @@ with `go:embed`.
   - places, the layout view and the people form; `features/places/links.ts` says where place pages
     live;
   - `features/plan/`: the floor plan's drawing (`PlanSvg.vue`), the editor page, and `plan.ts`, the
-    pure geometry that mirrors `internal/geom`;
+    pure geometry that mirrors `internal/geom`. The editor draws the house's structure only: rooms,
+    doorways and windows (which snap onto walls), objects, and the floor's and rooms' colors. A box
+    (or Shift-click) selects several to move together, and a room carries its containers, spots,
+    objects and openings along. Containers and spots show faded there; they're arranged on the
+    House view;
   - `features/house/`: the House view (`/admin/house/:id`). It's one screen built from the chain
     from the house down to the place in the URL:
     - the "you are here" bar;
@@ -115,7 +130,9 @@ with `go:embed`.
     - **arranging furniture on the map**: a new container or spot is put down right after it's
       added (its outline follows the pointer; R turns, Esc leaves it for later); tiles not on the
       map are dashed with a badge and can be dragged onto it; Arrange mode (A) drags and turns
-      what's there, with undo. Each change is one plan save (`MapStage.vue`).
+      what's there, with undo; a box dragged out on the floor (or Shift-click) selects several to
+      move, turn or take off together. Each change is one plan save, however many places it moves
+      (`MapStage.vue`).
 
     Esc, a window's close button and the browser's Back all go up one step.
 - **`src/device/`:** the virtual house. It's always dark, since LEDs read best on dark.

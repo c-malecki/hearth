@@ -12,6 +12,7 @@ import type { Place } from '@/api/types'
 import { placeHref } from '@/features/places/links'
 import PlaceTree from '@/features/places/PlaceTree.vue'
 import { useItems } from '@/stores/items'
+import { useDevices } from '@/stores/devices'
 import { usePlaces } from '@/stores/places'
 import ContextCard from './ContextCard.vue'
 import FloorTabs from './FloorTabs.vue'
@@ -24,6 +25,7 @@ import WhereBar from './WhereBar.vue'
 import { adding, arranging, editing, editingItem, editingLayout, placing, usePlaceActions } from './usePlaceActions'
 
 const places = usePlaces()
+const devices = useDevices()
 const items = useItems()
 const route = useRoute()
 const router = useRouter()
@@ -36,6 +38,9 @@ const hovered = ref<number | null>(null)
 onMounted(async () => {
   try {
     await Promise.all([places.load(), places.loadTemplates(), items.load()])
+    // Devices are extra: the House view works without them.
+    devices.load().catch(() => {})
+    devices.loadLit().catch(() => {})
   } catch (e) {
     error.value = errorText(e)
   }

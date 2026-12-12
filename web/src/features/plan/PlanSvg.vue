@@ -4,7 +4,7 @@
 // selection with its resize handles and listens to the pointer events. Coordinates are inches.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { Geometry } from '@/api/types'
-import { drawOrder, floatLabel, GRID, roomFills, type Box, type Handle, type PlanItem } from './plan'
+import { center, drawOrder, floatLabel, GRID, roomFills, type Box, type Handle, type PlanItem } from './plan'
 
 const props = withDefaults(
   defineProps<{
@@ -23,6 +23,14 @@ const props = withDefaults(
     bright?: string[] | null
     /** Resize handles on the selection (the editor); without them only its outline shows. */
     handles?: boolean
+    /** Several selected at once (Arrange mode on the map): each gets the selection outline. */
+    marked?: string[]
+    /** The box being dragged out to select several. */
+    marquee?: Box | null
+    /** The floor's color; plain when empty. */
+    floorColor?: string
+    /** More places to glow, each in its own color (what's being shown, by plan key). */
+    lit?: Record<string, string>
   }>(),
   {
     selected: null,
@@ -33,6 +41,10 @@ const props = withDefaults(
     clickable: false,
     bright: null,
     handles: true,
+    marked: () => [],
+    marquee: null,
+    floorColor: '',
+    lit: () => ({}),
   },
 )
 const emit = defineEmits<{
@@ -65,6 +77,10 @@ const glowing = computed(() => new Set(props.highlight?.keys ?? []))
 const brightSet = computed(() => (props.bright ? new Set(props.bright) : null))
 const dim = (key: string) => !!brightSet.value && !brightSet.value.has(key)
 const sel = computed(() => props.items.find((i) => i.key === props.selected && i.geometry))
+const markedItems = computed(() => {
+  const keys = new Set(props.marked)
+  return props.items.filter((i) => keys.has(i.key) && i.geometry)
+})
 
 /** A room's name, cut to fit its width (characters are about 0.6 of the font size wide), by whole
  * characters so an emoji is never cut in half. Everything else floats its label (floatLabel). */
@@ -83,7 +99,7 @@ const floating = computed(() =>
   ordered.value
     .filter((i) => i.kind === 'container' || i.kind === 'spot')
     .map((it) => ({ it, ...floatLabel(it, it.geometry!, ipp.value) }))
-    .filter((l) => l.text),
+    .filter((l) => l.lines.length),
 )
 
 /** The bar along a container's front. */
@@ -101,7 +117,34 @@ function frontBar(g: Geometry) {
   }
 }
 
-const handleKeys: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
+const allHandles: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
+/** A doorway or window only gets longer or shorter, by its ends. */
+const handleKeys = computed<Handle[]>(() => {
+  const g = sel.value?.geometry
+  if (!props.handles || !g) return []
+  if (sel.value!.opening) return g.w >= g.h ? ['w', 'e'] : ['n', 's']
+  return allHandles
+})
+
+/** A doorway's or window's line along its wall, and the short jambs across its ends. */
+function openingLines(g: Geometry) {
+  const c = center(g)
+  if (g.w >= g.h)
+    return {
+      line: { x1: g.x, y1: c.y, x2: g.x + g.w, y2: c.y },
+      jambs: [
+        { x1: g.x, y1: g.y, x2: g.x, y2: g.y + g.h },
+        { x1: g.x + g.w, y1: g.y, x2: g.x + g.w, y2: g.y + g.h },
+      ],
+    }
+  return {
+    line: { x1: c.x, y1: g.y, x2: c.x, y2: g.y + g.h },
+    jambs: [
+      { x1: g.x, y1: g.y, x2: g.x + g.w, y2: g.y },
+      { x1: g.x, y1: g.y + g.h, x2: g.x + g.w, y2: g.y + g.h },
+    ],
+  }
+}
 function handlePos(g: Geometry, h: Handle) {
   const x = h.includes('w') ? g.x : h.includes('e') ? g.x + g.w : g.x + g.w / 2
   const y = h.includes('n') ? g.y : h.includes('s') ? g.y + g.h : g.y + g.h / 2
@@ -136,6 +179,7 @@ const vb = computed(() => `${props.viewBox.x} ${props.viewBox.y} ${props.viewBox
     ref="svg"
     class="plan"
     :class="{ editable, clickable }"
+    :style="{ '--floor-tint': floorColor || 'transparent' }"
     :viewBox="vb"
     preserveAspectRatio="xMidYMid meet"
     @pointerdown.self="(e) => emit('bgDown', e)"
@@ -170,24 +214,42 @@ const vb = computed(() => `${props.viewBox.x} ${props.viewBox.y} ${props.viewBox
         `k-${it.kind}`,
         {
           sel: it.key === selected,
-          glow: glowing.has(it.key),
+          glow: glowing.has(it.key) || !!lit[it.key],
           drop: it.key === dropTarget,
           dim: dim(it.key),
           solid: it.kind === 'shape' && it.solid,
+          [`o-${it.opening}`]: !!it.opening,
         },
       ]"
       :data-key="it.key"
       :data-name="it.name"
       :style="{
         '--fill': it.kind === 'room' ? roomColor.get(it.key) : it.kind === 'shape' && it.color ? it.color : undefined,
-        '--glow': highlight?.color,
+        '--glow': lit[it.key] ?? highlight?.color,
       }"
       @pointerdown.stop="(e) => emit('itemDown', e, it)"
       @click.stop="emit('itemClick', it)"
     >
-      <title>{{ it.name }}</title>
+      <title>{{ it.name || (it.opening === 'door' ? 'Doorway' : it.opening === 'window' ? 'Window' : '') }}</title>
+      <template v-if="it.opening">
+        <rect class="hit" :x="it.geometry!.x" :y="it.geometry!.y" :width="it.geometry!.w" :height="it.geometry!.h" />
+        <line class="o-gap" v-bind="openingLines(it.geometry!).line" vector-effect="non-scaling-stroke" />
+        <line
+          v-if="it.opening === 'window'"
+          class="o-pane"
+          v-bind="openingLines(it.geometry!).line"
+          vector-effect="non-scaling-stroke"
+        />
+        <line
+          v-for="(j, n) in openingLines(it.geometry!).jambs"
+          :key="n"
+          class="o-jamb"
+          v-bind="j"
+          vector-effect="non-scaling-stroke"
+        />
+      </template>
       <ellipse
-        v-if="it.geometry!.shape === 'ellipse'"
+        v-else-if="it.geometry!.shape === 'ellipse'"
         class="body"
         :cx="it.geometry!.x + it.geometry!.w / 2"
         :cy="it.geometry!.y + it.geometry!.h / 2"
@@ -220,7 +282,15 @@ const vb = computed(() => `${props.viewBox.x} ${props.viewBox.y} ${props.viewBox
         text-anchor="middle"
         dominant-baseline="central"
       >
-        {{ shapeLabel(it).text }}
+        <tspan
+          v-for="(t, i) in shapeLabel(it).lines"
+          :key="i"
+          :x="shapeLabel(it).x"
+          :dy="i ? shapeLabel(it).lh : 0"
+          dominant-baseline="central"
+        >
+          {{ t }}
+        </tspan>
       </text>
       <text
         v-if="it.kind === 'spot' && it.icon"
@@ -266,9 +336,35 @@ const vb = computed(() => `${props.viewBox.x} ${props.viewBox.y} ${props.viewBox
         text-anchor="middle"
         dominant-baseline="central"
       >
-        {{ l.text }}
+        <tspan v-for="(t, i) in l.lines" :key="i" :x="l.x" :dy="i ? l.lh : 0" dominant-baseline="central">
+          {{ t }}
+        </tspan>
       </text>
     </g>
+
+    <!-- Several selected, and the box that selects them. -->
+    <g v-if="markedItems.length" class="selection" data-testid="marked">
+      <rect
+        v-for="it in markedItems"
+        :key="it.key"
+        class="outline"
+        :data-key="it.key"
+        :x="it.geometry!.x - px(3)"
+        :y="it.geometry!.y - px(3)"
+        :width="it.geometry!.w + px(6)"
+        :height="it.geometry!.h + px(6)"
+        vector-effect="non-scaling-stroke"
+      />
+    </g>
+    <rect
+      v-if="marquee"
+      class="marquee"
+      :x="marquee.x"
+      :y="marquee.y"
+      :width="marquee.w"
+      :height="marquee.h"
+      vector-effect="non-scaling-stroke"
+    />
 
     <!-- The selection, with its resize handles. -->
     <g v-if="sel && editable" class="selection">
@@ -281,7 +377,7 @@ const vb = computed(() => `${props.viewBox.x} ${props.viewBox.y} ${props.viewBox
         vector-effect="non-scaling-stroke"
       />
       <rect
-        v-for="h in props.handles ? handleKeys : []"
+        v-for="h in handleKeys"
         :key="h"
         class="handle"
         :data-handle="h"
@@ -306,7 +402,7 @@ const vb = computed(() => `${props.viewBox.x} ${props.viewBox.y} ${props.viewBox
   user-select: none;
 }
 .floor {
-  fill: var(--card);
+  fill: color-mix(in srgb, var(--floor-tint) 16%, var(--card));
   stroke: var(--line);
   stroke-width: 1.5;
 }
@@ -347,6 +443,31 @@ const vb = computed(() => `${props.viewBox.x} ${props.viewBox.y} ${props.viewBox
   fill: color-mix(in srgb, var(--fill, var(--muted)) 45%, var(--card));
   stroke: color-mix(in srgb, var(--fill, var(--muted)) 80%, var(--text));
   stroke-dasharray: none;
+}
+/* Doorways and windows: a doorway is a gap cut in the wall, in the floor's color, between two
+   jambs; a window is a pale blue pane along it. */
+.hit {
+  fill: transparent;
+}
+.o-gap {
+  stroke: color-mix(in srgb, var(--floor-tint) 16%, var(--card));
+  stroke-width: 6;
+}
+.o-window .o-gap {
+  stroke: color-mix(in srgb, #38bdf8 75%, var(--card));
+  stroke-width: 5;
+}
+.o-pane {
+  stroke: var(--card);
+  stroke-width: 1.5;
+}
+.o-jamb {
+  stroke: var(--text);
+  stroke-width: 2;
+  stroke-linecap: round;
+}
+.o-window .o-jamb {
+  stroke: color-mix(in srgb, #0284c7 70%, var(--text));
 }
 .float {
   stroke: var(--card);
@@ -409,6 +530,13 @@ const vb = computed(() => `${props.viewBox.x} ${props.viewBox.y} ${props.viewBox
   stroke: var(--accent);
   stroke-width: 1.5;
   stroke-dasharray: 6 4;
+  pointer-events: none;
+}
+.marquee {
+  fill: color-mix(in srgb, var(--accent) 10%, transparent);
+  stroke: var(--accent);
+  stroke-width: 1;
+  stroke-dasharray: 4 3;
   pointer-events: none;
 }
 .selection .handle {

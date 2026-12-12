@@ -51,6 +51,8 @@ export interface paths {
      * Live messages (Server-Sent Events)
      * @description `?topic=events&topic=signals&topic=node:3`. Each message is a `data:` line holding a
      *     LiveMessage. `event: ready` comes first; `event: resync` means messages were missed.
+     *     Topics: `events` (every logged event), `signals` (what's lit changed: a Lit), `nodes` (a
+     *     device came, went or changed), `node:<id>` (a virtual node's jewels: VirtualJewels).
      */
     get: {
       parameters: {
@@ -870,6 +872,402 @@ export interface paths {
     patch?: never
     trace?: never
   }
+  '/places/{id}/show': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /**
+     * Show me - light the jewels that mark a place in your color for 30 seconds (adult)
+     * @description The jewels mapped to the place, else those of places inside it (a whole container), else
+     *     those of the nearest place around it. With none, the place is still marked as shown.
+     */
+    post: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          id: number
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description How many jewels lit, and until when */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['Showing']
+          }
+        }
+      }
+    }
+    /** Stop showing a place (adult) */
+    delete: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          id: number
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description Stopped */
+        204: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/signals': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** What's being shown now */
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description The signals in force and every lit jewel */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['Lit']
+          }
+        }
+      }
+    }
+    put?: never
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/nodes': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    /** Device nodes, the ones waiting to be adopted, and where nodes connect */
+    get: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description Nodes */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['NodeList']
+          }
+        }
+      }
+    }
+    put?: never
+    /** Adopt a node that's waiting; it's sent a token to sign in with (admin) */
+    post: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: {
+        content: {
+          'application/json': {
+            hwid: string
+            name: string
+            /** @description The container its jewels are on (0 for none yet) */
+            placeId: number
+          }
+        }
+      }
+      responses: {
+        /** @description Adopted */
+        201: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['Node']
+          }
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/nodes/virtual': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Start a virtual node, which waits to be adopted like a real one (admin) */
+    post: {
+      parameters: {
+        query?: never
+        header?: never
+        path?: never
+        cookie?: never
+      }
+      requestBody?: {
+        content: {
+          'application/json': {
+            leds: number
+          }
+        }
+      }
+      responses: {
+        /** @description Its id */
+        201: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': {
+              hwid: string
+            }
+          }
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/nodes/{id}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /** Rename a node, or say which container it's on (a new one forgets the jewels' mapping) (admin) */
+    put: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          id: number
+        }
+        cookie?: never
+      }
+      requestBody?: {
+        content: {
+          'application/json': {
+            name: string
+            placeId: number
+          }
+        }
+      }
+      responses: {
+        /** @description Changed */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['Node']
+          }
+        }
+      }
+    }
+    post?: never
+    /** Remove a node; a real one forgets its token, a virtual one stops (admin) */
+    delete: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          id: number
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description Removed */
+        204: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/nodes/{id}/leds/{led}': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    /** Say which drawer or door a jewel is on (placeId 0 unmaps it) (admin) */
+    put: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          id: number
+          /** @description From 0 */
+          led: number
+        }
+        cookie?: never
+      }
+      requestBody?: {
+        content: {
+          'application/json': {
+            placeId: number
+          }
+        }
+      }
+      responses: {
+        /** @description The node with its jewels' mapping */
+        200: {
+          headers: {
+            [name: string]: unknown
+          }
+          content: {
+            'application/json': components['schemas']['Node']
+          }
+        }
+      }
+    }
+    post?: never
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/nodes/{id}/identify': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Blink all of a node's jewels for a few seconds (admin) */
+    post: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          id: number
+        }
+        cookie?: never
+      }
+      requestBody?: never
+      responses: {
+        /** @description Sent */
+        204: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
+  '/nodes/{id}/map-step': {
+    parameters: {
+      query?: never
+      header?: never
+      path?: never
+      cookie?: never
+    }
+    get?: never
+    put?: never
+    /** Light only one jewel (white) while mapping; led null goes back to normal (admin) */
+    post: {
+      parameters: {
+        query?: never
+        header?: never
+        path: {
+          id: number
+        }
+        cookie?: never
+      }
+      requestBody?: {
+        content: {
+          'application/json': {
+            led: number | null
+          }
+        }
+      }
+      responses: {
+        /** @description Sent */
+        204: {
+          headers: {
+            [name: string]: unknown
+          }
+          content?: never
+        }
+      }
+    }
+    delete?: never
+    options?: never
+    head?: never
+    patch?: never
+    trace?: never
+  }
   '/templates': {
     parameters: {
       query?: never
@@ -997,6 +1395,11 @@ export interface components {
     }
     PlanShape: components['schemas']['Geometry'] & {
       key: string
+      /**
+       * @description An object on the floor (empty, the default), or an opening along a room's wall
+       * @enum {string}
+       */
+      kind?: '' | 'door' | 'window'
       label: string
       color: string
       /** @description Drawn opaque */
@@ -1012,11 +1415,15 @@ export interface components {
       template?: string
       /** @description null takes it off the plan */
       geometry: components['schemas']['Geometry'] | null
+      /** @description A room's new color (empty for none); left out, it keeps its color */
+      color?: string
     }
     PlanChange: {
       bounds: components['schemas']['Geometry']
       shapes: components['schemas']['PlanShape'][]
       places: components['schemas']['PlanPlace'][]
+      /** @description The floor's new color (empty for plain); left out, it keeps its color */
+      color?: string
     }
     PlanResult: {
       level: components['schemas']['Place']
@@ -1115,6 +1522,78 @@ export interface components {
       name: string
       count: number | null
       notes: string
+    }
+    Showing: {
+      /** @description How many jewels lit (0 when none marks the place yet) */
+      jewels: number
+      /** Format: date-time */
+      until: string
+    }
+    Signal: {
+      key: string
+      placeId: number
+      personId: number
+      pattern: components['schemas']['Pattern']
+      color: string
+      /** Format: date-time */
+      until: string
+    }
+    LitLED: {
+      nodeId: number
+      led: number
+      pattern: components['schemas']['Pattern']
+      color: string
+      /** Format: date-time */
+      until: string
+    }
+    Lit: {
+      signals: components['schemas']['Signal'][]
+      leds: components['schemas']['LitLED'][]
+    }
+    /** @enum {string} */
+    Pattern: 'off' | 'glow' | 'breathe' | 'flash'
+    Segment: {
+      led: number
+      placeId: number
+    }
+    /** @description What a virtual node's jewels show */
+    VirtualJewels: {
+      /** @enum {string} */
+      mode: '' | 'identify' | 'map'
+      leds: {
+        led: number
+        pattern: components['schemas']['Pattern']
+        color: string
+      }[]
+    }
+    Node: {
+      id: number
+      hwid: string
+      name: string
+      virtual: boolean
+      leds: number
+      /** @description The container its jewels are on (0 not said yet) */
+      placeId: number
+      firmware: string
+      /** Format: date-time */
+      lastSeen: string | null
+      online: boolean
+      segments: components['schemas']['Segment'][]
+      jewels?: components['schemas']['VirtualJewels']
+    }
+    Waiting: {
+      hwid: string
+      firmware: string
+      leds: number
+      virtual: boolean
+      /** Format: date-time */
+      seen: string
+    }
+    NodeList: {
+      nodes: components['schemas']['Node'][]
+      waiting: components['schemas']['Waiting'][]
+      /** @description Where nodes connect ("" when devices are off) */
+      mqtt: string
     }
     Error: {
       error: {

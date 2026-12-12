@@ -171,11 +171,23 @@ func (g *Geometry) Clean(field string) error {
 	return nil
 }
 
-// PlanShape is something drawn on a level's plan that isn't a place: stairs, a table, a wall.
+// ShapeKind says what a drawn shape is: an object on the floor (the default), or an opening in a
+// room's wall.
+type ShapeKind string
+
+const (
+	ShapeObject ShapeKind = ""
+	ShapeDoor   ShapeKind = "door"   // a doorway: a gap in the wall
+	ShapeWindow ShapeKind = "window" // a window: nothing tall goes against it
+)
+
+// PlanShape is something drawn on a level's plan that isn't a place: stairs, a couch, a doorway, a
+// window. A doorway or window lies along a wall: long one way, a wall's thickness the other.
 type PlanShape struct {
-	Key   string `json:"key"`
-	Label string `json:"label"`
-	Color string `json:"color"`
+	Key   string    `json:"key"`
+	Kind  ShapeKind `json:"kind,omitempty"`
+	Label string    `json:"label"`
+	Color string    `json:"color"`
 	// Solid shapes are drawn opaque, for furniture that takes up the floor (a couch).
 	Solid bool `json:"solid,omitempty"`
 	Geometry
@@ -197,6 +209,14 @@ func CleanShapes(in []PlanShape) ([]PlanShape, error) {
 			return nil, Invalid("shapes", "every shape needs its own key")
 		}
 		keys[s.Key] = true
+		switch s.Kind {
+		case ShapeObject, ShapeDoor, ShapeWindow:
+		default:
+			return nil, Invalid("shapes", "a shape is an object, a door or a window")
+		}
+		if s.Kind != ShapeObject {
+			s.Solid, s.Shape = false, Rect
+		}
 		s.Label = strings.Join(strings.Fields(s.Label), " ")
 		if len([]rune(s.Label)) > 40 {
 			return nil, Invalid("shapes", "keep a shape's label to 40 characters")

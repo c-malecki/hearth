@@ -2,12 +2,14 @@
 // An inventory window: a container (its front, with the open compartment lit and each compartment's
 // item count), a compartment (its own inside, if it's divided), or a spot, with its items as slots.
 // Squeezed, it's a slim tab you click to go back to it.
-import { Dots, Edit, LayoutGrid, Trash, X } from '@vicons/tabler'
-import { NButton, NDropdown, NIcon } from 'naive-ui'
-import { computed, h } from 'vue'
+import { Bulb, BulbOff, Dots, Edit, LayoutGrid, Trash, X } from '@vicons/tabler'
+import { NButton, NDropdown, NIcon, useMessage } from 'naive-ui'
+import { computed, h, ref } from 'vue'
+import { errorText } from '@/api/client'
 import type { Place } from '@/api/types'
 import { storageCount, typeLabel } from '@/features/places/layout'
 import LayoutView from '@/features/places/LayoutView.vue'
+import { useDevices } from '@/stores/devices'
 import { useItems } from '@/stores/items'
 import { usePeople } from '@/stores/people'
 import { usePlaces } from '@/stores/places'
@@ -21,6 +23,36 @@ const items = useItems()
 const places = usePlaces()
 const people = usePeople()
 const act = usePlaceActions()
+const devices = useDevices()
+const message = useMessage()
+
+// ---- Show me: light this place's jewels in your color ----
+const canShow = computed(() => props.place.kind === 'container' || props.place.kind === 'compartment')
+const showing = computed(() => devices.shown(props.place.id))
+const busy = ref(false)
+async function showMe() {
+  busy.value = true
+  try {
+    if (showing.value) await devices.stopShowing(props.place.id)
+    else {
+      const res = await devices.show(props.place.id)
+      if (!res.jewels) message.info(`No jewel on ${props.place.name} yet. Map one on the Devices page.`)
+    }
+  } catch (e) {
+    message.error(errorText(e))
+  } finally {
+    busy.value = false
+  }
+}
+const litFor = computed(() => {
+  const s = showing.value
+  if (!s) return ''
+  if (s.personId === people.me?.id) return 'Lit in your color'
+  const who = people.byId(s.personId)?.name
+  return who ? `Lit in ${who}'s color` : 'Lit'
+})
+/** The jewels on this container's front. */
+const jewels = computed(() => (props.place.kind === 'container' ? devices.jewelsOn(props.place.id) : undefined))
 
 const kids = computed(() => places.children(props.place.id))
 // Containers inside this one: not allowed any more, but shown if there are some from before.
@@ -132,6 +164,23 @@ function pick(key: string) {
       <p v-if="place.aliases.length" class="faint small">also “{{ place.aliases.join('”, “') }}”</p>
       <p v-if="place.notes" class="notes small muted">{{ place.notes }}</p>
 
+      <div v-if="canShow" class="show-row">
+        <n-button
+          size="small"
+          :type="showing ? 'primary' : 'default'"
+          :secondary="!showing"
+          :loading="busy"
+          :style="
+            showing ? { '--n-color': showing.color, '--n-color-hover': showing.color, '--n-border': 'none' } : undefined
+          "
+          :title="showing ? 'Stop showing it' : 'Light its jewel in your color for 30 seconds'"
+          @click="showMe"
+        >
+          <template #icon><n-icon :component="showing ? BulbOff : Bulb" /></template>
+          {{ showing ? 'Clear' : 'Show me' }}
+        </n-button>
+        <span v-if="showing" class="faint small">{{ litFor }}</span>
+      </div>
       <div v-if="place.layout" class="front">
         <layout-view
           :root="place.layout"
@@ -141,6 +190,8 @@ function pick(key: string) {
           :interiors="interiors"
           :counts="counts"
           :glow="glow"
+          :jewels="jewels"
+          :container-id="place.id"
           :max-height="place.kind === 'container' ? 300 : 220"
           clickable
           @select="(_, c) => c.placeId && act.open(c.placeId)"
@@ -194,6 +245,11 @@ function pick(key: string) {
   gap: 10px;
   overflow: auto;
   min-height: 0;
+}
+.show-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .wbody p,
 .wbody h3 {

@@ -25,7 +25,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, _ *call) error {
 	}
 	for _, t := range topics {
 		if !validTopic(t) {
-			return domain.Invalid("topic", fmt.Sprintf("%q isn't a topic (events, signals, node:<id>)", t))
+			return domain.Invalid("topic", fmt.Sprintf("%q isn't a topic (events, signals, nodes, node:<id>)", t))
 		}
 	}
 	rc := http.NewResponseController(w)
@@ -74,7 +74,7 @@ func (s *Server) stream(w http.ResponseWriter, r *http.Request, _ *call) error {
 
 func validTopic(t string) bool {
 	switch t {
-	case "events", "signals":
+	case "events", "signals", "nodes":
 		return true
 	}
 	if n, ok := strings.CutPrefix(t, "node:"); ok {

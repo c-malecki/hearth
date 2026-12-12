@@ -24,6 +24,10 @@ const props = withDefaults(
     selected?: Path | null
     /** Compartments to make glow, in a person's color. */
     glow?: { ids: number[]; color: string } | null
+    /** LED jewels by the place each marks (a compartment, or the container: containerId), drawn as
+     * small dots, lit in their color and pattern. */
+    jewels?: Map<number, { lit: { pattern: string; color: string } | null }>
+    containerId?: number | null
     editable?: boolean
     clickable?: boolean
     showNames?: boolean
@@ -37,6 +41,8 @@ const props = withDefaults(
     counts: undefined,
     selected: null,
     glow: null,
+    jewels: undefined,
+    containerId: null,
     editable: false,
     clickable: false,
     showNames: true,
@@ -57,6 +63,8 @@ const selectedSplit = computed(() => {
   return placedSplits.value.find((s) => samePath(s.path, props.selected)) ?? null
 })
 const glowing = computed(() => new Set(props.glow?.ids ?? []))
+const jewelOf = (id: number | null | undefined) => (id ? props.jewels?.get(id) : undefined)
+const frameJewel = computed(() => jewelOf(props.containerId))
 
 const pct = (n: number) => `${n * 100}%`
 function boxStyle(r: { x: number; y: number; w: number; h: number }) {
@@ -150,8 +158,24 @@ function dividerStyle(s: SplitPlaced, i: number) {
         <span v-if="p.cell.placeId && interiors?.has(p.cell.placeId)" class="inner" title="Opens onto more compartments"
           >▸</span
         >
+        <span
+          v-if="jewelOf(p.cell.placeId)"
+          class="jewel"
+          :class="jewelOf(p.cell.placeId)!.lit ? ['on', `p-${jewelOf(p.cell.placeId)!.lit!.pattern}`] : []"
+          :style="{ '--jewel': jewelOf(p.cell.placeId)!.lit?.color }"
+          :data-lit="jewelOf(p.cell.placeId)!.lit?.color ?? ''"
+          :title="jewelOf(p.cell.placeId)!.lit ? 'Jewel: lit' : 'Jewel'"
+        />
       </div>
     </div>
+    <span
+      v-if="frameJewel"
+      class="jewel frame-jewel"
+      :class="frameJewel.lit ? ['on', `p-${frameJewel.lit.pattern}`] : []"
+      :style="{ '--jewel': frameJewel.lit?.color }"
+      :data-lit="frameJewel.lit?.color ?? ''"
+      title="Jewel for the whole container"
+    />
     <div v-if="selectedSplit" class="split-sel" :style="boxStyle(selectedSplit.rect)" />
     <template v-for="s in placedSplits" :key="'d' + s.path.join('.')">
       <div
@@ -352,6 +376,54 @@ function dividerStyle(s: SplitPlaced, i: number) {
   }
 }
 
+/* An LED jewel: a small ring when off; lit, its color glows like the real one. */
+.jewel {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 1.5px solid color-mix(in srgb, var(--text) 35%, transparent);
+  background: var(--card);
+  pointer-events: none;
+}
+.frame-jewel {
+  z-index: 3;
+  top: 3px;
+  right: 50%;
+  transform: translateX(50%);
+}
+.jewel.on {
+  border-color: var(--jewel);
+  background: var(--jewel);
+  box-shadow: 0 0 6px 2px var(--jewel);
+}
+.jewel.p-breathe {
+  animation: jewel-breathe 2.4s ease-in-out infinite;
+}
+.jewel.p-flash {
+  animation: jewel-flash 0.5s steps(1) infinite;
+}
+.jewel.p-glow {
+  box-shadow: 0 0 3px 1px var(--jewel);
+}
+@keyframes jewel-breathe {
+  50% {
+    box-shadow: 0 0 1px 0 var(--jewel);
+    opacity: 0.55;
+  }
+}
+@keyframes jewel-flash {
+  50% {
+    opacity: 0.15;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .jewel.on {
+    animation: none;
+  }
+}
 .split-sel {
   position: absolute;
   border: 2px dashed var(--accent);

@@ -173,3 +173,63 @@ func TestBuildingsHoldFloors(t *testing.T) {
 		}
 	}
 }
+
+func TestSavePlanOpeningsAndColors(t *testing.T) {
+	a, sam := testApp(t)
+	ctx := context.Background()
+	house := mustAdd(t, a, sam, NewPlace{Kind: domain.Building, Name: "House"})
+	main := mustAdd(t, a, sam, NewPlace{ParentID: house.ID, Kind: domain.Level, Name: "Main floor"})
+	kitchen := mustAdd(t, a, sam, NewPlace{ParentID: main.ID, Kind: domain.Room, Name: "Kitchen"})
+	wood, sage, blue := "#a16207", "#15803d", "#1d4ed8"
+
+	res, err := a.SavePlan(ctx, sam, main.ID, PlanChange{
+		Bounds: domain.Geometry{W: 480, H: 360},
+		Color:  &wood,
+		Shapes: []domain.PlanShape{
+			// A door can't be solid or round: it's a gap in a wall.
+			{Key: "d1", Kind: domain.ShapeDoor, Solid: true, Geometry: domain.Geometry{Shape: domain.Ellipse, X: 60, Y: 141, W: 36, H: 6}},
+			{Key: "w1", Kind: domain.ShapeWindow, Label: "Over the sink", Geometry: *box(-3, 30, 6, 48)},
+		},
+		Places: []PlanPlace{
+			{ID: kitchen.ID, Geometry: box(0, 0, 180, 144), Color: &sage},
+			{Key: "n1", Kind: domain.Room, Name: "Den", Geometry: box(180, 0, 120, 144), Color: &blue},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lv := place(t, a, main.ID)
+	if lv.Color != wood {
+		t.Errorf("floor color = %q", lv.Color)
+	}
+	if d := lv.Shapes[0]; d.Kind != domain.ShapeDoor || d.Solid || d.Shape != domain.Rect {
+		t.Errorf("door = %+v", d)
+	}
+	if w := lv.Shapes[1]; w.Kind != domain.ShapeWindow || w.Label != "Over the sink" {
+		t.Errorf("window = %+v", w)
+	}
+	if k := place(t, a, kitchen.ID); k.Color != sage {
+		t.Errorf("kitchen color = %q", k.Color)
+	}
+	if d := place(t, a, res.Added["n1"]); d.Color != blue {
+		t.Errorf("den color = %q", d.Color)
+	}
+
+	// A save without colors (the House view's) keeps them.
+	if _, err := a.SavePlan(ctx, sam, main.ID, PlanChange{Bounds: domain.Geometry{W: 480, H: 360}, Shapes: lv.Shapes,
+		Places: []PlanPlace{{ID: kitchen.ID, Geometry: box(0, 0, 180, 150)}}}); err != nil {
+		t.Fatal(err)
+	}
+	if lv := place(t, a, main.ID); lv.Color != wood || len(lv.Shapes) != 2 {
+		t.Errorf("after a plain save: color %q, %d shapes", lv.Color, len(lv.Shapes))
+	}
+	if k := place(t, a, kitchen.ID); k.Color != sage {
+		t.Errorf("kitchen color after a plain save = %q", k.Color)
+	}
+
+	_, err = a.SavePlan(ctx, sam, main.ID, PlanChange{Bounds: domain.Geometry{W: 480, H: 360},
+		Shapes: []domain.PlanShape{{Key: "x", Kind: "skylight", Geometry: *box(0, 0, 10, 10)}}})
+	if !isInvalid(err, "shapes") {
+		t.Errorf("an unknown shape kind: err = %v", err)
+	}
+}

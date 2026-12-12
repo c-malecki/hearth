@@ -39,6 +39,7 @@ export const router = createRouter({
           meta: { title: 'Floor plan' },
         },
         { path: 'people', component: () => import('@/admin/PeoplePage.vue'), meta: { title: 'People' } },
+        { path: 'devices', component: () => import('@/admin/DevicesPage.vue'), meta: { title: 'Devices' } },
         { path: 'activity', component: () => import('@/admin/ActivityPage.vue'), meta: { title: 'Activity' } },
       ],
     },

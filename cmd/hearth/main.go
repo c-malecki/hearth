@@ -1,7 +1,7 @@
 // Command hearth runs Hearth: the hub (web app, API and live stream), plus a few maintenance
 // commands.
 //
-//	hearth [serve] [-addr 127.0.0.1:8081] [-data ./data]
+//	hearth [serve] [-addr 127.0.0.1:8081] [-data ./data] [-mqtt :1883]
 //	hearth seed-demo -data DIR      fill a new data directory with a made-up household
 //	hearth admin -data DIR -person NAME   make NAME an admin with a new passphrase (typed in)
 //	hearth backup -data DIR
@@ -84,6 +84,7 @@ func serve(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	addr := fs.String("addr", "127.0.0.1:8081", "address to listen on (keep it on localhost, or behind `tailscale serve`)")
 	dir := fs.String("data", "data", "data directory: the database, photos and backups")
+	mqttAddr := fs.String("mqtt", ":1883", "address device nodes connect to over MQTT (on the home network); empty turns devices off")
 	fs.Parse(args)
 
 	log := slog.New(slog.NewTextHandler(os.Stderr, nil))
@@ -95,6 +96,17 @@ func serve(args []string) error {
 		return err
 	}
 	defer db.Close()
+
+	if *mqttAddr != "" {
+		// Devices are a part of the hub, not the whole: without the broker (the port is taken by
+		// another hub, say) everything else still runs.
+		if stopDevices, err := a.StartDevices(ctx, *mqttAddr); err != nil {
+			log.Warn("devices are off: the MQTT broker couldn't start", "addr", *mqttAddr, "err", err)
+		} else {
+			defer stopDevices()
+			log.Info("devices connect over MQTT", "addr", *mqttAddr)
+		}
+	}
 
 	srv := api.New(a, log, webui.Files())
 	srv.Version = version

@@ -121,28 +121,39 @@ becomes that compartment's own layout. Interiors are only ever one level deep
 Every level can have a floor plan. Everything on it is measured in inches from the plan's top-left
 corner, and nothing is ever tilted.
 
-- **The level's `geometry`** is the plan's bounds: `{shape: "rect", x: 0, y: 0, w, h}`.
+- **The level's `geometry`** is the plan's bounds: `{shape: "rect", x: 0, y: 0, w, h}`. The
+  level's `color` is the floor's color (plain when empty), drawn as a light tint.
 - **A room's, container's or spot's `geometry`** is its shape on its level's plan:
   - `{shape: "rect" | "ellipse", x, y, w, h}`;
   - for a container, also `front` (`bottom`, `left`, `top`, `right`), the side its doors open
     toward.
 
   Turning a container a quarter turn swaps `w` and `h` and moves the front on (`geom.Turn`).
-- **The level's `shapes`** are drawn things that aren't places (stairs, a couch, a doorway): each a
-  geometry plus `key`, `label` and `color`.
+- **The level's `shapes`** are drawn things that aren't places: each a geometry plus `key`, `kind`,
+  `label` and `color`. The `kind` is:
+  - empty: an **object** on the floor (stairs, a couch, a table);
+  - `door`: a **doorway**, drawn as a gap in the wall between two jambs;
+  - `window`: a **window**, drawn as a pale blue pane, so nothing tall goes against it (a spot can
+    still sit on its ledge).
+
+  A doorway or window is a rectangle along a wall: its length one way and 6 inches (a wall) the
+  other, with the wall line through its middle. It's never solid or round.
 - **A `solid` shape** is drawn opaque, for furniture that takes up the floor. Shapes draw above
   rooms and below containers and spots, so a spot ("Remote basket") can sit on the couch. A shape
   isn't a place, so the spot still belongs to the room.
-- **Labels float.** A container's or spot's name is drawn whole over it, in a top layer, whatever
-  its shape or which way it was turned (`floatLabel` in `web/src/features/plan/plan.ts`).
+- **Labels float.** A container's or spot's name is drawn over it, in a top layer, whatever its
+  shape or which way it was turned (`floatLabel` in `web/src/features/plan/plan.ts`). Words wrap at
+  about the object's width (10 to 18 characters a line), onto two lines at most; past that the
+  second line ends in "…" (`wrapLabel`).
 - **Only floor-standing places are drawn.** A bin on a shelf isn't drawn, and neither are buildings
   or compartments.
 
 **Saving a plan** (`app.SavePlan`, `PUT /places/{level}/plan`) is one write for a whole editing
 session:
-1. It saves the bounds and shapes.
-2. It saves the geometry of the places listed. `null` takes a place off the plan, but it stays in
-   the house.
+1. It saves the bounds and shapes, and the floor's color when one is sent (`color`; left out, it's
+   kept).
+2. It saves the geometry of the places listed, and a room's color when one is sent. `null` takes a
+   place off the plan, but it stays in the house.
 3. It adds new rooms, then new containers and spots, each straight into the drawn room it stands in.
 4. **Every container and spot then belongs to the drawn room its middle is in** (`geom.RoomUnder`;
    where drawn rooms overlap, the smallest wins). Dragging the hutch into the dining room on the
@@ -150,9 +161,9 @@ session:
    itself, unless its room isn't drawn yet: then it stays in that room.
 5. It logs one `place.plan` event that names what moved.
 
-**The House view saves single changes the same way.** Putting a container down or moving it in
-Arrange mode sends the level's bounds and shapes unchanged plus that one place, so the same room
-rule applies.
+**The House view saves its changes the same way.** Putting a container down or moving things in
+Arrange mode sends the level's bounds and shapes unchanged plus the places that changed (several
+when a selection moves together), so the same room rule applies.
 
 **Moving a place to another level** (through the tree, not the plan) takes it and everything in it
 off the plan, because its shape was drawn on the old level.
@@ -169,6 +180,29 @@ off the plan, because its shape was drawn on the old level.
 | `role` | `overstock` for places that hold spares (answers mention them after the place in use) |
 | `template` | The template it started from |
 | `verified_at` | When someone last confirmed its contents (M3) |
+
+## Devices
+
+`nodes` are jewel nodes: an ESP32 with a chain of LED jewels on one container
+(`docs/developer/device-protocol.md`). Each has:
+- `hwid`: the board's own id, unique; also its MQTT client id and username;
+- `name`;
+- `virtual`: run by the hub itself, for trying things without hardware;
+- `leds`: how many jewels are chained on it;
+- `place_id`: the container it's on (NULL until said; set to NULL if the container is removed);
+- `firmware`: the version it last reported;
+- `token_hash`: SHA-256 of its MQTT password, the token it was given when adopted;
+- `last_seen`.
+
+Whether a node is online, and which nodes are waiting to be adopted, is only known while the hub
+runs, so neither is stored.
+
+`segments` map jewels to places: `(node_id, led) → place_id`. The place is a compartment of the
+node's container, or the container itself. Moving a node to another container clears its segments,
+and so does a smaller LED count (for the jewels past the end).
+
+**What's lit isn't stored either.** "Show me" signals last 30 seconds; the app holds them in memory
+(`signals.Set`). Each Show me logs a `place.shown` event.
 
 ## Items
 

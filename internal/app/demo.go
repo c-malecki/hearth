@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"fmt"
+	"hearth/internal/auth"
+	"hearth/internal/devices"
 
 	"hearth/internal/domain"
 	"hearth/internal/geom"
@@ -33,6 +35,7 @@ type demoPlace struct {
 	shapes   []domain.PlanShape // a level's drawn shapes that aren't places
 	box      *domain.Geometry   // a room's shape
 	at       *[3]float64        // a container's or spot's top-left corner and quarter turns
+	color    string             // a level's floor color
 }
 
 func building(name, icon string, inside ...demoPlace) demoPlace {
@@ -64,6 +67,22 @@ func shape(key, label string, s domain.Shape, x, y, w, h float64) domain.PlanSha
 	return domain.PlanShape{Key: key, Label: label, Geometry: domain.Geometry{Shape: s, X: x, Y: y, W: w, H: h}}
 }
 
+// opening is a doorway or window along a wall: across from x, y for length inches when
+// horizontal, else down. The wall line runs through its middle.
+func opening(key string, kind domain.ShapeKind, x, y, length float64, horizontal bool) domain.PlanShape {
+	g := domain.Geometry{Shape: domain.Rect, X: x, Y: y - 3, W: length, H: 6}
+	if !horizontal {
+		g = domain.Geometry{Shape: domain.Rect, X: x - 3, Y: y, W: 6, H: length}
+	}
+	return domain.PlanShape{Key: key, Kind: kind, Geometry: g}
+}
+
+// colored gives a level's floor a color.
+func colored(c string, dp demoPlace) demoPlace {
+	dp.color = c
+	return dp
+}
+
 // solid is a shape drawn opaque: furniture that takes up the floor.
 func solid(p domain.PlanShape) domain.PlanShape {
 	p.Solid = true
@@ -85,11 +104,16 @@ var demoHouse = []demoPlace{
 				container("Chest freezer", "chest-freezer").stands(230, 150, 0),
 			),
 		),
-		floor("Main floor", "🛋️", 576, 264, []domain.PlanShape{
+		colored("#b7791f", floor("Main floor", "🛋️", 576, 264, []domain.PlanShape{
 			solid(shape("s1", "Island", domain.Rect, 72, 84, 72, 36)),
 			solid(shape("s2", "Couch", domain.Rect, 300, 180, 96, 36)),
 			shape("s3", "Coffee table", domain.Ellipse, 318, 110, 60, 36),
 			shape("s4", "Stairs", domain.Rect, 492, 96, 48, 120),
+			opening("d1", domain.ShapeDoor, 216, 120, 36, false), // kitchen to living room
+			opening("d2", domain.ShapeDoor, 420, 240, 36, true),  // the front door
+			opening("d3", domain.ShapeDoor, 498, 60, 30, true),   // the hall closet
+			opening("w1", domain.ShapeWindow, 90, 192, 36, true), // over the cat bowl
+			opening("w2", domain.ShapeWindow, 240, 0, 60, true),  // the living room's
 		},
 			room("Kitchen", "🍳", 0, 0, 216, 192,
 				container("North wall", "kitchen-wall", "kitchen cabinets").stands(48, 0, 0),
@@ -104,7 +128,7 @@ var demoHouse = []demoPlace{
 				spot("Remote basket", "🎮").stands(339, 189, 0),
 			),
 			room("Hall closet", "🧥", 480, 0, 72, 60, container("Closet", "closet").stands(492, 0, 0)),
-		),
+		)),
 		floor("Upstairs", "🛏️", 576, 264, []domain.PlanShape{
 			shape("s1", "Stairs", domain.Rect, 492, 120, 48, 120),
 		},
@@ -198,6 +222,9 @@ func (a *App) SeedDemo(ctx context.Context) error {
 			level = p.ID
 			levels = append(levels, p.ID)
 			plans[p.ID] = &PlanChange{Bounds: domain.Geometry{W: dp.bounds[0], H: dp.bounds[1]}, Shapes: dp.shapes}
+			if dp.color != "" {
+				plans[p.ID].Color = &dp.color
+			}
 		case dp.box != nil:
 			plans[level].Places = append(plans[level].Places, PlanPlace{ID: p.ID, Geometry: dp.box})
 		case dp.at != nil:
@@ -260,5 +287,46 @@ func (a *App) SeedDemo(ctx context.Context) error {
 			return err
 		}
 	}
-	return nil
+	return a.seedJewels(ctx, who, all)
+}
+
+// seedJewels adds a virtual jewel node on the hutch, adopted, with a jewel on each drawer and door.
+// The hub starts it (with a fresh token) when it runs with devices on.
+func (a *App) seedJewels(ctx context.Context, who domain.Actor, all []domain.Place) error {
+	var hutch domain.ID
+	for _, p := range all {
+		if p.Name == "Hutch" && p.Kind == domain.Container {
+			hutch = p.ID
+		}
+	}
+	jewels := []string{"Left drawer", "Right drawer", "Left door", "Right door"}
+	_, hash, err := auth.NewToken()
+	if err != nil {
+		return err
+	}
+	return a.write(ctx, who, func(tx *store.Tx) error {
+		n := domain.Node{HWID: "virtual-hutch", Name: "Hutch jewels", Virtual: true, LEDs: len(jewels), PlaceID: hutch,
+			Firmware: devices.VirtualFirmware, TokenHash: hash}
+		if err := n.Clean(); err != nil {
+			return err
+		}
+		if err := tx.SaveNode(&n); err != nil {
+			return err
+		}
+		for led, name := range jewels {
+			found := false
+			for _, p := range all {
+				if p.Name == name && p.ParentID == hutch {
+					if err := tx.SetSegment(n.ID, led, p.ID); err != nil {
+						return err
+					}
+					found = true
+				}
+			}
+			if !found {
+				return fmt.Errorf("demo jewels: the hutch has no %s", name)
+			}
+		}
+		return nil
+	})
 }

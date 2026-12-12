@@ -2,7 +2,7 @@
 // The admin dashboard's frame: a side bar of dashboard pages, the live-stream status and the
 // signed-in admin's menu. Items, Ask, the floor plan, the live house and devices join the side bar
 // in M3–M5.
-import { Building, Bulb, ChevronUp, Key, ListDetails, Logout, Moon, Sun, Users } from '@vicons/tabler'
+import { Building, Bulb, ChevronUp, Cpu, Key, ListDetails, Logout, Moon, Sun, Users } from '@vicons/tabler'
 import { NDropdown, NIcon, useMessage } from 'naive-ui'
 import { computed, h, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
@@ -24,6 +24,7 @@ onMounted(() => people.load().catch(() => {}))
 const pages = [
   { to: '/admin/house', label: 'House', icon: Building },
   { to: '/admin/people', label: 'People', icon: Users },
+  { to: '/admin/devices', label: 'Devices', icon: Cpu },
   { to: '/admin/activity', label: 'Activity', icon: ListDetails },
 ]
 
@@ -188,6 +189,8 @@ nav a.on {
   }
   nav {
     display: flex;
+    flex-wrap: wrap;
+    min-width: 0;
   }
   .me {
     width: auto;

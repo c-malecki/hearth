@@ -5,8 +5,9 @@
 // Topics:
 //
 //	events     every logged event (domain.Event)
-//	signals    the lit state of every LED segment changed (the console and virtual house redraw)
-//	node:<id>  commands for one device node (see docs/developer/device-protocol.md)
+//	signals    what's lit changed: the signals in force and every lit jewel (app.Lit)
+//	nodes      a device node came, went, or changed (the Devices page reloads)
+//	node:<id>  what a virtual node's jewels show (devices.VirtualState)
 package live
 
 import "sync"
