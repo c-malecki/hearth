@@ -55,4 +55,6 @@ make demo       # or: a made-up household in ./demo-data (sign in as Sam: hearth
 - Developers:
   - [Architecture](docs/developer/architecture.md);
   - [Development](docs/developer/development.md);
-  - [Data model](docs/developer/data-model.md).
+  - [Data model](docs/developer/data-model.md);
+  - [Device protocol](docs/developer/device-protocol.md);
+  - [Working with Claude's agents](docs/developer/agents.md): the setup, and a new machine (ESP-IDF).

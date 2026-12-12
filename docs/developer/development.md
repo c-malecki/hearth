@@ -1,6 +1,7 @@
 # Development
 
-You need Go 1.27+, Node 26+ and Google Chrome (for the end-to-end tests).
+You need Go 1.27+, Node 26+ and Google Chrome (for the end-to-end tests). The firmware also needs
+ESP-IDF v5.5; [agents.md](agents.md) covers setting up a machine, and working with Claude's agents.
 
 | Command | What it does |
 |---|---|
@@ -11,6 +12,7 @@ You need Go 1.27+, Node 26+ and Google Chrome (for the end-to-end tests).
 | `make e2e` | Builds, then runs Playwright in Chrome against a fresh demo on :8099 (desktop + a narrow 390px window) |
 | `make api-types` | Regenerates `web/src/api/schema.d.ts` after changing `internal/api/openapi.yaml` |
 | `make fmt` | Formats Go and web code |
+| `make firmware` | Builds the jewel node firmware with ESP-IDF v5.5 (`firmware/jewel-node`). It never flashes; see [agents.md](agents.md) for installing ESP-IDF and flashing. |
 
 ## Conventions
 

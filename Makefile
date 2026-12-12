@@ -5,13 +5,16 @@
 #   make check      everything CI would run: formatting, vet, lint, type check, tests
 #   make demo       a fresh made-up household in ./demo-data, served on :8081
 #   make e2e        end-to-end tests in Chrome against a fresh demo on :8099
+#   make firmware   build the jewel node firmware with ESP-IDF (you flash it yourself)
 
 GO      ?= go
 NPM     ?= npm
 VERSION ?= $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
 LDFLAGS := -s -w -X main.version=$(VERSION)
+IDF_PATH ?= $(HOME)/esp/esp-idf
+FIRMWARE ?= firmware/jewel-node
 
-.PHONY: all build web api-types dev serve demo check fmt-check test test-go test-web e2e lint fmt clean
+.PHONY: all build web api-types dev serve demo check fmt-check test test-go test-web e2e firmware lint fmt clean
 
 all: build
 
@@ -64,6 +67,12 @@ lint: web/node_modules
 # End-to-end tests in a real browser against a demo server (see web/e2e).
 e2e: build
 	cd web && $(NPM) run e2e
+
+# Build the jewel node firmware (ESP-IDF v5.5). It never flashes: see docs/developer/agents.md.
+firmware:
+	@if [ ! -f "$(IDF_PATH)/export.sh" ]; then echo "ESP-IDF not found at $(IDF_PATH): install v5.5 (docs/developer/agents.md) or set IDF_PATH"; exit 1; fi
+	@if [ ! -d "$(FIRMWARE)" ]; then echo "No firmware yet: $(FIRMWARE) doesn't exist"; exit 1; fi
+	cd $(FIRMWARE) && bash -c '. "$(IDF_PATH)/export.sh" >/dev/null && idf.py build'
 
 fmt: web/node_modules
 	gofmt -w cmd internal

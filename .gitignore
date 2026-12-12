@@ -11,3 +11,12 @@
 /web/test-results/
 /web/playwright-report/
 /web/node_modules/
+
+# Firmware builds (make firmware); sdkconfig holds your Wi-Fi settings
+/firmware/*/build/
+/firmware/*/sdkconfig
+/firmware/*/sdkconfig.old
+/firmware/*/managed_components/
+
+# Personal Claude Code settings (the shared ones are .claude/settings.json)
+/.claude/settings.local.json
