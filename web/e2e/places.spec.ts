@@ -6,7 +6,7 @@ import { find, signIn, window } from './helpers'
 test('drilling from the floor into a shelf without losing the map', async ({ page }) => {
   await signIn(page)
   await expect(page.getByRole('tab', { name: 'Main floor', selected: true })).toBeVisible()
-  const map = page.locator('.stage svg')
+  const map = page.locator('.stage svg.plan')
 
   // A room on the map: the camera moves to it, the map stays, its card opens.
   await map.locator('.item[data-name="Kitchen"]').click({ position: { x: 60, y: 80 } })
@@ -42,7 +42,7 @@ test('drilling from the floor into a shelf without losing the map', async ({ pag
 test('quick search and the places drawer', async ({ page }) => {
   await signIn(page)
   await find(page, 'pet pantry', 'Hutch')
-  await expect(page.locator('.stage svg .item.glow[data-name="Hutch"]')).toBeVisible()
+  await expect(page.locator('.stage svg.plan .item.glow[data-name="Hutch"]')).toBeVisible()
 
   await page.keyboard.press('t')
   const drawer = page.locator('.n-drawer')
@@ -51,6 +51,18 @@ test('quick search and the places drawer', async ({ page }) => {
   await expect(drawer).toBeHidden()
   await expect(page.getByRole('tab', { name: 'Yard', selected: true })).toBeVisible()
   await expect(window(page, 'Shed')).toBeVisible()
+})
+
+test('a kitchen cabinet preset is one container, wall cabinet to base', async ({ page }) => {
+  await signIn(page)
+  await find(page, 'Kitchen')
+  await window(page, 'Kitchen').getByRole('button', { name: 'Container' }).click()
+  await page.getByRole('radio', { name: /Kitchen cabinet$/ }).click()
+  await page.getByPlaceholder('e.g. Hutch').fill('Spice cabinet')
+  await page.getByRole('button', { name: 'Add', exact: true }).click()
+  const cab = window(page, 'Spice cabinet')
+  for (const name of ['Upper cabinet', 'Drawer', 'Left door', 'Right door'])
+    await expect(cab.getByRole('button', { name, exact: true })).toBeVisible()
 })
 
 test('building a container and splitting a shelf into bins', async ({ page }) => {

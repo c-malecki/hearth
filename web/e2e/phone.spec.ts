@@ -17,12 +17,12 @@ test('the landing and sign-in pages fit a phone', async ({ page }) => {
 
 test('the house in a narrow window: the map, then the newest window under it', async ({ page }) => {
   await signIn(page, '/admin/house')
-  await expect(page.locator('.stage svg')).toBeVisible()
+  await expect(page.locator('.stage svg.plan')).toBeVisible()
   await find(page, 'Hutch')
   await window(page, 'Hutch').getByRole('button', { name: 'Left door' }).click()
   await expect(window(page, 'Left door')).toBeVisible()
   // Earlier windows squeeze into tabs.
   await expect(page.locator('.dock .squeezed[data-place="Hutch"]')).toBeVisible()
-  await expect(page.locator('.stage svg')).toBeVisible()
+  await expect(page.locator('.stage svg.plan')).toBeVisible()
   await fits(page)
 })

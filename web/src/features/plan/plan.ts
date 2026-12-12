@@ -20,6 +20,7 @@ export interface PlanItem {
   icon: string
   color: string
   template?: string // a new container's template
+  solid?: boolean // a shape drawn opaque (a couch), not see-through
   geometry: Geometry | null // null: not on the plan
 }
 
@@ -89,6 +90,32 @@ export const defaultSize: Record<Exclude<Kind, 'container'>, [number, number]> =
 export function moveTo(g: Geometry, x: number, y: number, snapping = true): Geometry {
   return { ...g, x: round(snapping ? snap(x) : x), y: round(snapping ? snap(y) : y) }
 }
+
+/** The same box with its middle on x, y (its corner snapped to the grid). */
+export function centerAt(g: Geometry, x: number, y: number, snapping = true): Geometry {
+  return moveTo(g, x - g.w / 2, y - g.h / 2, snapping)
+}
+
+/** What a container or spot looks like while it's being put down: its first footprint (a
+ * container facing down), turned a quarter turn clockwise `turns` times, its middle on x, y. */
+export function ghostAt(
+  kind: 'container' | 'spot',
+  size: Size | null | undefined,
+  view: View,
+  x: number,
+  y: number,
+  turns = 0,
+): Geometry {
+  const [w, h] = kind === 'container' ? footprint(size, view) : defaultSize.spot
+  let g: Geometry = { shape: kind === 'spot' ? 'ellipse' : 'rect', x: 0, y: 0, w, h }
+  if (kind === 'container') g.front = 'bottom'
+  for (let i = 0; i < ((turns % 4) + 4) % 4; i++) g = turn(g)
+  return centerAt(g, x, y)
+}
+
+/** Drag-and-drop types: a place's id (a tile), or a template's key (a preset). */
+export const DRAG_PLACE = 'application/x-hearth-place'
+export const DRAG_TEMPLATE = 'application/x-hearth-template'
 
 /** Drags a handle of a box to the point x, y, keeping the opposite sides where they were. */
 export function resize(g: Geometry, handle: Handle, x: number, y: number, snapping = true, min = GRID): Geometry {
@@ -169,8 +196,35 @@ export function planItems(level: Place, children: (id: number) => Place[]): Plan
 }
 
 export function shapeItem(s: PlanShape): PlanItem {
-  const { key, label, color, ...g } = s
-  return { key, kind: 'shape', name: label, icon: '', color, geometry: g as Geometry }
+  const { key, label, color, solid, ...g } = s
+  return { key, kind: 'shape', name: label, icon: '', color, solid: !!solid, geometry: g as Geometry }
+}
+
+/** The longest label a plan shows before cutting it. */
+const LABEL_MAX = 28
+/** Below this many screen pixels on its longest side, an object shows only its icon. */
+const TINY_PX = 24
+
+/** A label floating over a plan object: its full name centered on it, whatever its shape or which
+ * way it was turned, so a cabinet turned sideways still reads across. A spot keeps its icon inside
+ * and floats its name just above. ipp is inches per screen pixel. Rooms label themselves. */
+export function floatLabel(
+  it: PlanItem,
+  g: Geometry,
+  ipp: number,
+): { text: string; x: number; y: number; size: number } {
+  const size = 12 * ipp
+  const c = center(g)
+  const cut = (t: string) => {
+    const chars = Array.from(t.trim())
+    return chars.length <= LABEL_MAX ? chars.join('') : chars.slice(0, LABEL_MAX - 1).join('') + '…'
+  }
+  const tiny = Math.max(g.w, g.h) / ipp < TINY_PX
+  if (it.kind === 'spot') {
+    return { text: tiny ? '' : cut(it.name), x: c.x, y: g.y - 9 * ipp, size }
+  }
+  const text = tiny ? it.icon : cut(it.kind === 'container' ? `${it.icon} ${it.name}` : it.name)
+  return { text, x: c.x, y: c.y, size }
 }
 
 /** Soft fills for rooms without a color of their own, picked by position. */

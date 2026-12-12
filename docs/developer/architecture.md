@@ -111,7 +111,11 @@ with `go:embed`.
     - the map (`MapStage.vue`), whose camera glides to the room in focus;
     - an inventory dock with a card for the room or floor and a window for each container,
       compartment or bin, older ones squeezed into tabs;
-    - the places drawer (T) and quick search (Ctrl+K).
+    - the places drawer (T) and quick search (Ctrl+K);
+    - **arranging furniture on the map**: a new container or spot is put down right after it's
+      added (its outline follows the pointer; R turns, Esc leaves it for later); tiles not on the
+      map are dashed with a badge and can be dragged onto it; Arrange mode (A) drags and turns
+      what's there, with undo. Each change is one plan save (`MapStage.vue`).
 
     Esc, a window's close button and the browser's Back all go up one step.
 - **`src/device/`:** the virtual house. It's always dark, since LEDs read best on dark.

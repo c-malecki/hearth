@@ -9,6 +9,7 @@ type Template struct {
 	Name        string      `json:"name"`
 	Description string      `json:"description"`
 	Icon        string      `json:"icon"`
+	Group       string      `json:"group"`
 	View        domain.View `json:"view"`
 	Size        domain.Size `json:"size"`
 	Root        TCell       `json:"root"`
@@ -102,78 +103,110 @@ func repeat(n int, c TCell) []TCell {
 	}
 	return out
 }
-func shelves(n int) TCell { return rows(even(n), repeat(n, leaf(domain.Shelf))...) }
+func shelves(n int) TCell {
+	if n == 1 {
+		return leaf(domain.Shelf)
+	}
+	return rows(even(n), repeat(n, leaf(domain.Shelf))...)
+}
+func drawers(n int) TCell { return rows(even(n), repeat(n, leaf(domain.Drawer))...) }
 
-// Templates is the list the editor offers, most common first.
+// doors is a pair of doors, each opening onto n shelves (or onto open space when n is 0).
+func doors(n int) TCell {
+	d := leaf(domain.Door)
+	if n > 0 {
+		d = with(d, shelves(n))
+	}
+	return cols(even(2), d, d)
+}
+
+// The groups the gallery sorts templates into, in order.
+const (
+	Kitchen  = "Kitchen"
+	Living   = "Living & dining"
+	Bedrooms = "Bedrooms & closets"
+	Bath     = "Bathroom & laundry"
+	Garage   = "Garage & storage"
+	Other    = "Other"
+)
+
+// Groups lists the template groups in the order the gallery shows them.
+var Groups = []string{Kitchen, Living, Bedrooms, Bath, Garage, Other}
+
+func sz(w, h, d float64) domain.Size { return domain.Size{W: w, H: h, D: d} }
+
+// Templates is the list the editor offers, by group, most common first within each. Interiors are
+// one level deep (a door onto shelves), matching the depth rule in app.SaveLayout.
 func Templates() []Template {
 	return []Template{
+		// --- Kitchen ---
 		{
-			Key: "hutch", Name: "Hutch", Icon: "🗄️", View: domain.FrontView, Size: domain.Size{W: 40, H: 36, D: 18},
-			Description: "Two drawers over two doors, each door opening onto two shelves.",
-			Root: rows([]float64{1, 2.5},
-				cols(even(2), leaf(domain.Drawer), leaf(domain.Drawer)),
-				cols(even(2), with(leaf(domain.Door), shelves(2)), with(leaf(domain.Door), shelves(2))),
+			Key: "kitchen-cabinet", Name: "Kitchen cabinet", Icon: "🍽️", Group: Kitchen, View: domain.FrontView, Size: sz(30, 84, 24),
+			Description: "One cabinet stack: a wall cabinet with three shelves over the counter, a drawer, and two doors below.",
+			Root: rows([]float64{30, 14, 8, 30},
+				with(named(domain.Door, "Upper cabinet"), shelves(3)),
+				gap("Counter"),
+				leaf(domain.Drawer),
+				doors(2),
 			),
 		},
 		{
-			Key: "shelves", Name: "Shelves", Icon: "📚", View: domain.FrontView, Size: domain.Size{W: 36, H: 72, D: 14},
-			Description: "Open shelves: a bookcase or a pantry. Five shelves to start.",
-			Root:        shelves(5),
+			Key: "kitchen-cabinet-wide", Name: "Kitchen cabinet, wide", Icon: "🍽️", Group: Kitchen, View: domain.FrontView, Size: sz(36, 84, 24),
+			Description: "A wide cabinet stack: two wall doors over the counter, two drawers, and two doors below.",
+			Root: rows([]float64{30, 14, 8, 30},
+				cols(even(2), with(named(domain.Door, "Upper left door"), shelves(3)), with(named(domain.Door, "Upper right door"), shelves(3))),
+				gap("Counter"),
+				cols(even(2), leaf(domain.Drawer), leaf(domain.Drawer)),
+				doors(2),
+			),
 		},
 		{
-			Key: "pantry", Name: "Pantry closet", Icon: "🥫", View: domain.FrontView, Size: domain.Size{W: 30, H: 84, D: 18},
+			Key: "base-cabinet", Name: "Base cabinet", Icon: "🗄️", Group: Kitchen, View: domain.FrontView, Size: sz(30, 36, 24),
+			Description: "Under the counter: a drawer over two doors, each opening onto two shelves.",
+			Root:        rows([]float64{1, 5}, leaf(domain.Drawer), doors(2)),
+		},
+		{
+			Key: "wall-cabinet", Name: "Wall cabinet", Icon: "🗄️", Group: Kitchen, View: domain.FrontView, Size: sz(30, 30, 12),
+			Description: "On the wall: two doors, each opening onto three shelves.",
+			Root:        doors(3),
+		},
+		{
+			Key: "sink-cabinet", Name: "Sink cabinet", Icon: "🚰", Group: Kitchen, View: domain.FrontView, Size: sz(36, 36, 24),
+			Description: "The sink's false front over two doors with open space behind them.",
+			Root:        rows([]float64{1, 5}, gap("Sink front"), doors(0)),
+		},
+		{
+			Key: "drawer-stack", Name: "Drawer stack", Icon: "🗃️", Group: Kitchen, View: domain.FrontView, Size: sz(18, 36, 24),
+			Description: "A shallow top drawer (utensils) over three deep ones.",
+			Root:        rows([]float64{0.7, 1, 1, 1}, drawers(4).Children...),
+		},
+		{
+			Key: "corner-cabinet", Name: "Corner cabinet", Icon: "🔄", Group: Kitchen, View: domain.FrontView, Size: sz(36, 36, 36),
+			Description: "A corner door opening onto a lazy Susan's two turntables.",
+			Root: with(named(domain.Door, "Corner door"),
+				rows(even(2), named(domain.Shelf, "Top turntable"), named(domain.Shelf, "Bottom turntable"))),
+		},
+		{
+			Key: "stove", Name: "Stove", Icon: "🔥", Group: Kitchen, View: domain.FrontView, Size: sz(30, 36, 26),
+			Description: "The cooktop, the oven, and the storage drawer under it.",
+			Root:        rows([]float64{0.6, 3, 1}, gap("Cooktop"), named(domain.Door, "Oven"), named(domain.Drawer, "Storage drawer")),
+		},
+		{
+			Key: "pantry-cabinet", Name: "Pantry cabinet", Icon: "🥫", Group: Kitchen, View: domain.FrontView, Size: sz(24, 84, 24),
+			Description: "A tall cabinet: two upper doors over two lower doors, all with shelves.",
+			Root: rows([]float64{1, 1.6},
+				cols(even(2), with(named(domain.Door, "Upper left door"), shelves(2)), with(named(domain.Door, "Upper right door"), shelves(2))),
+				cols(even(2), with(named(domain.Door, "Lower left door"), shelves(3)), with(named(domain.Door, "Lower right door"), shelves(3))),
+			),
+		},
+		{
+			Key: "pantry", Name: "Pantry closet", Icon: "🥫", Group: Kitchen, View: domain.FrontView, Size: sz(30, 84, 18),
 			Description: "A pantry behind one door, with five shelves inside.",
 			Root:        with(named(domain.Door, "Pantry door"), shelves(5)),
 		},
 		{
-			Key: "dresser", Name: "Dresser", Icon: "🧺", View: domain.FrontView, Size: domain.Size{W: 48, H: 36, D: 18},
-			Description: "Two small drawers on top, three wide drawers below.",
-			Root: rows([]float64{0.8, 1, 1, 1},
-				cols(even(2), leaf(domain.Drawer), leaf(domain.Drawer)),
-				leaf(domain.Drawer), leaf(domain.Drawer), leaf(domain.Drawer),
-			),
-		},
-		{
-			Key: "fridge-french", Name: "Fridge (French door)", Icon: "🧊", View: domain.FrontView, Size: domain.Size{W: 36, H: 70, D: 30},
-			Description: "Seen open: door shelves on both sides, three shelves, two crispers, the freezer drawer.",
-			Root: cols([]float64{0.22, 1, 0.22},
-				rows(even(3), named(domain.Shelf, "Left door, top"), named(domain.Shelf, "Left door, middle"), named(domain.Shelf, "Left door, bottom")),
-				rows([]float64{1, 1, 1, 0.8, 1.3},
-					leaf(domain.Shelf), leaf(domain.Shelf), leaf(domain.Shelf),
-					cols(even(2), named(domain.Drawer, "Left crisper"), named(domain.Drawer, "Right crisper")),
-					withTop(named(domain.Drawer, "Freezer drawer"), cols(even(2), leaf(domain.Bin), leaf(domain.Bin))),
-				),
-				rows(even(3), named(domain.Shelf, "Right door, top"), named(domain.Shelf, "Right door, middle"), named(domain.Shelf, "Right door, bottom")),
-			),
-		},
-		{
-			Key: "fridge-top", Name: "Fridge (freezer on top)", Icon: "🧊", View: domain.FrontView, Size: domain.Size{W: 30, H: 66, D: 30},
-			Description: "A freezer door over a fridge door, each with its shelves inside.",
-			Root: rows([]float64{1, 2.4},
-				with(named(domain.Door, "Freezer"), shelves(2)),
-				with(named(domain.Door, "Fridge"), rows([]float64{1, 1, 1, 0.8},
-					leaf(domain.Shelf), leaf(domain.Shelf), leaf(domain.Shelf),
-					cols(even(2), named(domain.Drawer, "Left crisper"), named(domain.Drawer, "Right crisper")))),
-			),
-		},
-		{
-			Key: "fridge-side", Name: "Fridge (side by side)", Icon: "🧊", View: domain.FrontView, Size: domain.Size{W: 36, H: 70, D: 30},
-			Description: "A freezer door beside a fridge door, each with its shelves inside.",
-			Root: cols([]float64{1, 1.4},
-				with(named(domain.Door, "Freezer"), shelves(5)),
-				with(named(domain.Door, "Fridge"), rows([]float64{1, 1, 1, 0.8},
-					leaf(domain.Shelf), leaf(domain.Shelf), leaf(domain.Shelf),
-					cols(even(2), named(domain.Drawer, "Left crisper"), named(domain.Drawer, "Right crisper")))),
-			),
-		},
-		{
-			Key: "chest-freezer", Name: "Chest freezer", Icon: "❄️", View: domain.TopView, Size: domain.Size{W: 42, H: 22, D: 34},
-			Description: "Seen from above: a hanging basket and the open space under it.",
-			Root:        cols([]float64{1, 1.8}, named(domain.Bin, "Basket"), named(domain.Open, "Main space")),
-		},
-		{
-			Key: "kitchen-wall", Name: "Kitchen wall", Icon: "🍳", View: domain.FrontView, Size: domain.Size{W: 120, H: 90, D: 24},
-			Description: "A wall of cabinets: four upper doors, the counter, and lower doors and drawers around the sink.",
+			Key: "kitchen-wall", Name: "Kitchen wall", Icon: "🍳", Group: Kitchen, View: domain.FrontView, Size: sz(120, 90, 24),
+			Description: "A whole wall of cabinets as one: four upper doors, the counter, and lower doors and drawers around the sink.",
 			Root: rows([]float64{30, 24, 36},
 				cols(even(4), named(domain.Door, "Upper cabinet 1"), named(domain.Door, "Upper cabinet 2"),
 					named(domain.Door, "Upper cabinet 3"), named(domain.Door, "Upper cabinet 4")),
@@ -188,28 +221,237 @@ func Templates() []Template {
 			),
 		},
 		{
-			Key: "closet", Name: "Closet", Icon: "🚪", View: domain.FrontView, Size: domain.Size{W: 48, H: 96, D: 24},
+			Key: "fridge-french", Name: "Fridge (French door)", Icon: "🧊", Group: Kitchen, View: domain.FrontView, Size: sz(36, 70, 30),
+			Description: "Seen open: door shelves on both sides, three shelves, two crispers, the freezer drawer.",
+			Root: cols([]float64{0.22, 1, 0.22},
+				rows(even(3), named(domain.Shelf, "Left door, top"), named(domain.Shelf, "Left door, middle"), named(domain.Shelf, "Left door, bottom")),
+				rows([]float64{1, 1, 1, 0.8, 1.3},
+					leaf(domain.Shelf), leaf(domain.Shelf), leaf(domain.Shelf),
+					cols(even(2), named(domain.Drawer, "Left crisper"), named(domain.Drawer, "Right crisper")),
+					withTop(named(domain.Drawer, "Freezer drawer"), cols(even(2), leaf(domain.Bin), leaf(domain.Bin))),
+				),
+				rows(even(3), named(domain.Shelf, "Right door, top"), named(domain.Shelf, "Right door, middle"), named(domain.Shelf, "Right door, bottom")),
+			),
+		},
+		{
+			Key: "fridge-bottom", Name: "Fridge (freezer on bottom)", Icon: "🧊", Group: Kitchen, View: domain.FrontView, Size: sz(33, 70, 30),
+			Description: "A fridge door with shelves and crispers over a freezer drawer with two bins.",
+			Root: rows([]float64{2.4, 1},
+				with(named(domain.Door, "Fridge"), rows([]float64{1, 1, 1, 0.8},
+					leaf(domain.Shelf), leaf(domain.Shelf), leaf(domain.Shelf),
+					cols(even(2), named(domain.Drawer, "Left crisper"), named(domain.Drawer, "Right crisper")))),
+				withTop(named(domain.Drawer, "Freezer drawer"), cols(even(2), leaf(domain.Bin), leaf(domain.Bin))),
+			),
+		},
+		{
+			Key: "fridge-top", Name: "Fridge (freezer on top)", Icon: "🧊", Group: Kitchen, View: domain.FrontView, Size: sz(30, 66, 30),
+			Description: "A freezer door over a fridge door, each with its shelves inside.",
+			Root: rows([]float64{1, 2.4},
+				with(named(domain.Door, "Freezer"), shelves(2)),
+				with(named(domain.Door, "Fridge"), rows([]float64{1, 1, 1, 0.8},
+					leaf(domain.Shelf), leaf(domain.Shelf), leaf(domain.Shelf),
+					cols(even(2), named(domain.Drawer, "Left crisper"), named(domain.Drawer, "Right crisper")))),
+			),
+		},
+		{
+			Key: "fridge-side", Name: "Fridge (side by side)", Icon: "🧊", Group: Kitchen, View: domain.FrontView, Size: sz(36, 70, 30),
+			Description: "A freezer door beside a fridge door, each with its shelves inside.",
+			Root: cols([]float64{1, 1.4},
+				with(named(domain.Door, "Freezer"), shelves(5)),
+				with(named(domain.Door, "Fridge"), rows([]float64{1, 1, 1, 0.8},
+					leaf(domain.Shelf), leaf(domain.Shelf), leaf(domain.Shelf),
+					cols(even(2), named(domain.Drawer, "Left crisper"), named(domain.Drawer, "Right crisper")))),
+			),
+		},
+		{
+			Key: "hutch", Name: "Hutch", Icon: "🗄️", Group: Kitchen, View: domain.FrontView, Size: sz(40, 36, 18),
+			Description: "Two drawers over two doors, each door opening onto two shelves.",
+			Root: rows([]float64{1, 2.5},
+				cols(even(2), leaf(domain.Drawer), leaf(domain.Drawer)),
+				doors(2),
+			),
+		},
+
+		// --- Living & dining ---
+		{
+			Key: "shelves", Name: "Shelves", Icon: "📚", Group: Living, View: domain.FrontView, Size: sz(36, 72, 14),
+			Description: "Open shelves: a bookcase or a rack. Five shelves to start.",
+			Root:        shelves(5),
+		},
+		{
+			Key: "bookcase-doors", Name: "Bookcase with doors", Icon: "📚", Group: Living, View: domain.FrontView, Size: sz(36, 72, 14),
+			Description: "Three open shelves over two doors, each opening onto a shelf.",
+			Root:        rows([]float64{3, 1.4}, shelves(3), doors(1)),
+		},
+		{
+			Key: "cubbies", Name: "Cube shelf", Icon: "🔲", Group: Living, View: domain.FrontView, Size: sz(44, 44, 15),
+			Description: "A 3×3 cube organizer: nine cubbies.",
+			Root:        rows(even(3), repeat(3, cols(even(3), repeat(3, leaf(domain.Cubby))...))...),
+		},
+		{
+			Key: "tv-stand", Name: "TV stand", Icon: "📺", Group: Living, View: domain.FrontView, Size: sz(60, 24, 18),
+			Description: "A door on each side, each opening onto a shelf, with open shelves in the middle.",
+			Root: cols([]float64{1, 1.4, 1},
+				with(leaf(domain.Door), shelves(2)), shelves(2), with(leaf(domain.Door), shelves(2))),
+		},
+		{
+			Key: "sideboard", Name: "Sideboard", Icon: "🍷", Group: Living, View: domain.FrontView, Size: sz(60, 34, 18),
+			Description: "A buffet: three drawers over three doors.",
+			Root: rows([]float64{1, 3},
+				cols(even(3), repeat(3, leaf(domain.Drawer))...),
+				cols(even(3), repeat(3, leaf(domain.Door))...)),
+		},
+		{
+			Key: "entry-bench", Name: "Entry bench", Icon: "🧥", Group: Living, View: domain.FrontView, Size: sz(48, 72, 16),
+			Description: "Coat hooks, a shelf above them, the seat, and shoe cubbies underneath.",
+			Root: rows([]float64{1, 2, 1.2, 2},
+				named(domain.Shelf, "Top shelf"),
+				cols(even(4), repeat(4, leaf(domain.Hook))...),
+				gap("Seat"),
+				cols(even(3), repeat(3, leaf(domain.Cubby))...),
+			),
+		},
+
+		// --- Bedrooms & closets ---
+		{
+			Key: "dresser", Name: "Dresser", Icon: "🧺", Group: Bedrooms, View: domain.FrontView, Size: sz(48, 36, 18),
+			Description: "Two small drawers on top, three wide drawers below.",
+			Root: rows([]float64{0.8, 1, 1, 1},
+				cols(even(2), leaf(domain.Drawer), leaf(domain.Drawer)),
+				leaf(domain.Drawer), leaf(domain.Drawer), leaf(domain.Drawer),
+			),
+		},
+		{
+			Key: "dresser-six", Name: "Dresser (six drawers)", Icon: "🧺", Group: Bedrooms, View: domain.FrontView, Size: sz(60, 32, 18),
+			Description: "A low, wide dresser: three rows of two drawers.",
+			Root:        rows(even(3), repeat(3, cols(even(2), leaf(domain.Drawer), leaf(domain.Drawer)))...),
+		},
+		{
+			Key: "chest-of-drawers", Name: "Chest of drawers", Icon: "🧺", Group: Bedrooms, View: domain.FrontView, Size: sz(34, 48, 18),
+			Description: "A tall dresser: five drawers.",
+			Root:        drawers(5),
+		},
+		{
+			Key: "nightstand", Name: "Nightstand", Icon: "🛏️", Group: Bedrooms, View: domain.FrontView, Size: sz(20, 26, 16),
+			Description: "A drawer over an open shelf.",
+			Root:        rows([]float64{1, 1.5}, leaf(domain.Drawer), named(domain.Shelf, "Shelf")),
+		},
+		{
+			Key: "wardrobe", Name: "Wardrobe", Icon: "👔", Group: Bedrooms, View: domain.FrontView, Size: sz(40, 72, 22),
+			Description: "Two doors over two drawers: shelves behind the left door, hanging space behind the right.",
+			Root: rows([]float64{4, 1},
+				cols(even(2),
+					with(leaf(domain.Door), shelves(4)),
+					with(leaf(domain.Door), rows([]float64{1, 4}, named(domain.Shelf, "Top shelf"), named(domain.Open, "Hanging space")))),
+				cols(even(2), leaf(domain.Drawer), leaf(domain.Drawer)),
+			),
+		},
+		{
+			Key: "closet", Name: "Closet", Icon: "🚪", Group: Bedrooms, View: domain.FrontView, Size: sz(48, 96, 24),
 			Description: "A shelf on top, the hanging space, and the floor.",
 			Root: rows([]float64{0.5, 2, 0.6},
 				named(domain.Shelf, "Top shelf"), named(domain.Open, "Hanging space"), named(domain.Open, "Floor")),
 		},
 		{
-			Key: "cubbies", Name: "Cube shelf", Icon: "🔲", View: domain.FrontView, Size: domain.Size{W: 44, H: 44, D: 15},
-			Description: "A 3×3 cube organizer: nine cubbies.",
-			Root:        rows(even(3), repeat(3, cols(even(3), repeat(3, leaf(domain.Cubby))...))...),
+			Key: "closet-organizer", Name: "Closet with organizer", Icon: "🚪", Group: Bedrooms, View: domain.FrontView, Size: sz(72, 96, 24),
+			Description: "A top shelf, two hanging rods, a tower of six shelves, and the floor.",
+			Root: rows([]float64{0.5, 3, 0.5},
+				named(domain.Shelf, "Top shelf"),
+				cols([]float64{2, 1},
+					rows(even(2), named(domain.Open, "Upper rod"), named(domain.Open, "Lower rod")),
+					shelves(6)),
+				named(domain.Open, "Floor"),
+			),
 		},
 		{
-			Key: "pegboard", Name: "Pegboard", Icon: "🔧", View: domain.FrontView, Size: domain.Size{W: 48, H: 24},
+			Key: "toy-bins", Name: "Toy bin organizer", Icon: "🧸", Group: Bedrooms, View: domain.FrontView, Size: sz(34, 30, 16),
+			Description: "Three rows of pull-out bins: three, three and two.",
+			Root: rows(even(3),
+				cols(even(3), repeat(3, leaf(domain.Bin))...),
+				cols(even(3), repeat(3, leaf(domain.Bin))...),
+				cols(even(2), repeat(2, leaf(domain.Bin))...)),
+		},
+		{
+			Key: "desk", Name: "Desk", Icon: "🖥️", Group: Bedrooms, View: domain.FrontView, Size: sz(48, 30, 24),
+			Description: "Three drawers beside a center drawer over the knee space.",
+			Root: cols([]float64{1, 2},
+				drawers(3),
+				rows([]float64{1, 4}, named(domain.Drawer, "Center drawer"), gap("Knee space"))),
+		},
+
+		// --- Bathroom & laundry ---
+		{
+			Key: "vanity", Name: "Bathroom vanity", Icon: "🪥", Group: Bath, View: domain.FrontView, Size: sz(36, 34, 21),
+			Description: "Three drawers beside the sink's false front and two doors under it.",
+			Root: cols([]float64{1, 2},
+				drawers(3),
+				rows([]float64{1, 4}, gap("Sink front"), doors(0))),
+		},
+		{
+			Key: "medicine-cabinet", Name: "Medicine cabinet", Icon: "💊", Group: Bath, View: domain.FrontView, Size: sz(16, 24, 4),
+			Description: "A mirror door opening onto three shelves.",
+			Root:        with(named(domain.Door, "Mirror door"), shelves(3)),
+		},
+		{
+			Key: "linen-closet", Name: "Linen closet", Icon: "🛁", Group: Bath, View: domain.FrontView, Size: sz(24, 84, 18),
+			Description: "One door with five shelves inside: towels, sheets, spares.",
+			Root:        with(named(domain.Door, "Closet door"), shelves(5)),
+		},
+		{
+			Key: "laundry", Name: "Laundry area", Icon: "🧺", Group: Bath, View: domain.FrontView, Size: sz(60, 84, 24),
+			Description: "A wall cabinet of two doors over the washer and the dryer.",
+			Root: rows([]float64{1, 1.6},
+				doors(2),
+				cols(even(2), gap("Washer"), gap("Dryer"))),
+		},
+
+		// --- Garage & storage ---
+		{
+			Key: "tote-shelving", Name: "Tote shelving", Icon: "📦", Group: Garage, View: domain.FrontView, Size: sz(48, 72, 24),
+			Description: "Four shelves of two totes each: one bin per tote, for seasonal storage.",
+			Root:        rows(even(4), repeat(4, cols(even(2), leaf(domain.Bin), leaf(domain.Bin)))...),
+		},
+		{
+			Key: "garage-cabinet", Name: "Garage cabinet", Icon: "🗄️", Group: Garage, View: domain.FrontView, Size: sz(36, 72, 18),
+			Description: "Two tall doors, each opening onto four shelves.",
+			Root:        doors(4),
+		},
+		{
+			Key: "workbench", Name: "Workbench", Icon: "🪚", Group: Garage, View: domain.FrontView, Size: sz(60, 72, 24),
+			Description: "A pegboard over the work surface, with three drawers and open space under it.",
+			Root: rows([]float64{3, 0.4, 3},
+				rows(even(2), repeat(2, cols(even(4), repeat(4, leaf(domain.Hook))...))...),
+				gap("Work surface"),
+				cols([]float64{1, 2}, drawers(3), named(domain.Open, "Under the bench")),
+			),
+		},
+		{
+			Key: "tool-chest", Name: "Tool chest", Icon: "🧰", Group: Garage, View: domain.FrontView, Size: sz(26, 40, 18),
+			Description: "A lid tray over six drawers.",
+			Root:        rows([]float64{1, 1, 1, 1, 1, 1, 1}, append([]TCell{named(domain.Bin, "Lid tray")}, repeat(6, leaf(domain.Drawer))...)...),
+		},
+		{
+			Key: "pegboard", Name: "Pegboard", Icon: "🔧", Group: Garage, View: domain.FrontView, Size: sz(48, 24, 0),
 			Description: "A board of hooks: three rows of four.",
 			Root:        rows(even(3), repeat(3, cols(even(4), repeat(4, leaf(domain.Hook))...))...),
 		},
 		{
-			Key: "toolbox", Name: "Toolbox or tray", Icon: "🧰", View: domain.TopView, Size: domain.Size{W: 20, H: 10},
+			Key: "toolbox", Name: "Toolbox or tray", Icon: "🧰", Group: Garage, View: domain.TopView, Size: sz(20, 10, 0),
 			Description: "Seen from above: a tray of six bins.",
 			Root:        rows(even(2), repeat(2, cols(even(3), repeat(3, leaf(domain.Bin))...))...),
 		},
 		{
-			Key: "car", Name: "Car", Icon: "🚗", View: domain.TopView, Size: domain.Size{W: 70, H: 180},
+			Key: "upright-freezer", Name: "Upright freezer", Icon: "❄️", Group: Garage, View: domain.FrontView, Size: sz(28, 64, 28),
+			Description: "One door opening onto five shelves.",
+			Root:        with(named(domain.Door, "Freezer door"), shelves(5)),
+		},
+		{
+			Key: "chest-freezer", Name: "Chest freezer", Icon: "❄️", Group: Garage, View: domain.TopView, Size: sz(42, 22, 34),
+			Description: "Seen from above: a hanging basket and the open space under it.",
+			Root:        cols([]float64{1, 1.8}, named(domain.Bin, "Basket"), named(domain.Open, "Main space")),
+		},
+		{
+			Key: "car", Name: "Car", Icon: "🚗", Group: Garage, View: domain.TopView, Size: sz(70, 180, 0),
 			Description: "Seen from above: glovebox, console, door pockets, back seat and trunk.",
 			Root: rows([]float64{0.6, 1, 1.2, 1.3},
 				cols([]float64{1, 1}, named(domain.Bin, "Glovebox"), named(domain.Bin, "Driver door pocket")),
@@ -218,8 +460,20 @@ func Templates() []Template {
 				named(domain.Open, "Trunk"),
 			),
 		},
+
+		// --- Other ---
 		{
-			Key: "blank", Name: "Blank", Icon: "⬜", View: domain.FrontView, Size: domain.Size{W: 36, H: 36},
+			Key: "file-cabinet", Name: "File cabinet", Icon: "🗂️", Group: Other, View: domain.FrontView, Size: sz(15, 28, 22),
+			Description: "Three file drawers.",
+			Root:        drawers(3),
+		},
+		{
+			Key: "hook-rail", Name: "Hook rail", Icon: "🪝", Group: Other, View: domain.FrontView, Size: sz(36, 6, 0),
+			Description: "A row of five hooks: coats, bags, keys, leashes.",
+			Root:        cols(even(5), repeat(5, leaf(domain.Hook))...),
+		},
+		{
+			Key: "blank", Name: "Blank", Icon: "⬜", Group: Other, View: domain.FrontView, Size: sz(36, 36, 0),
 			Description: "One open space. Split it however the real thing is built.",
 			Root:        leaf(domain.Open),
 		},

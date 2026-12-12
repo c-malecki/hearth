@@ -4,7 +4,7 @@
 // selection with its resize handles and listens to the pointer events. Coordinates are inches.
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import type { Geometry } from '@/api/types'
-import { drawOrder, GRID, roomFills, type Box, type Handle, type PlanItem } from './plan'
+import { drawOrder, floatLabel, GRID, roomFills, type Box, type Handle, type PlanItem } from './plan'
 
 const props = withDefaults(
   defineProps<{
@@ -21,8 +21,19 @@ const props = withDefaults(
     clickable?: boolean
     /** When set, only these stay bright; everything else is dimmed (the room in focus). */
     bright?: string[] | null
+    /** Resize handles on the selection (the editor); without them only its outline shows. */
+    handles?: boolean
   }>(),
-  { selected: null, editable: false, highlight: null, dropTarget: null, grid: true, clickable: false, bright: null },
+  {
+    selected: null,
+    editable: false,
+    highlight: null,
+    dropTarget: null,
+    grid: true,
+    clickable: false,
+    bright: null,
+    handles: true,
+  },
 )
 const emit = defineEmits<{
   itemDown: [e: PointerEvent, item: PlanItem, handle?: Handle]
@@ -55,30 +66,25 @@ const brightSet = computed(() => (props.bright ? new Set(props.bright) : null))
 const dim = (key: string) => !!brightSet.value && !brightSet.value.has(key)
 const sel = computed(() => props.items.find((i) => i.key === props.selected && i.geometry))
 
-/** A name cut to fit a width (an estimate: characters are about 0.6 of the font size wide), by
- * whole characters so an emoji is never cut in half. */
-function fitText(text: string, width: number, size: number, minChars = 2): string {
-  const chars = Array.from(text)
-  const max = Math.floor(width / (size * 0.6))
-  if (max < minChars) return ''
-  return chars.length <= max ? text : chars.slice(0, max - 1).join('') + '…'
-}
-
-/** What a shape says: a room or shape its name; a container its icon and name, or just its icon
- * when there's no room for a readable name; a spot its icon. */
-function label(it: PlanItem, g: Geometry) {
-  const size = px(it.kind === 'room' ? 13 : 12)
-  const width = g.w - px(8)
-  if (it.kind === 'spot') return { text: it.icon || fitText(it.name, g.w + px(40), size), size }
-  if (it.kind === 'container') {
-    const full = `${it.icon} ${it.name}`.trim()
-    const text = fitText(full, width, size, 5)
-    if (text && Array.from(text).length >= 5) return { text, size }
-    return { text: it.icon || fitText(it.name, width, size), size }
-  }
-  return { text: fitText(it.name, width, size), size }
+/** A room's name, cut to fit its width (characters are about 0.6 of the font size wide), by whole
+ * characters so an emoji is never cut in half. Everything else floats its label (floatLabel). */
+function roomLabel(it: PlanItem, g: Geometry) {
+  const size = px(13)
+  const max = Math.floor((g.w - px(8)) / (size * 0.6))
+  const chars = Array.from(it.name)
+  const text = max < 2 ? '' : chars.length <= max ? it.name : chars.slice(0, max - 1).join('') + '…'
+  return { text, size }
 }
 const rooms = computed(() => ordered.value.filter((i) => i.kind === 'room'))
+/** A shape's label stays in its own layer, so what stands on it (a spot on the couch) covers it. */
+const shapeLabel = (it: PlanItem) => floatLabel(it, it.geometry!, ipp.value)
+/** Labels for containers and spots, drawn last so they float over whatever is beside them. */
+const floating = computed(() =>
+  ordered.value
+    .filter((i) => i.kind === 'container' || i.kind === 'spot')
+    .map((it) => ({ it, ...floatLabel(it, it.geometry!, ipp.value) }))
+    .filter((l) => l.text),
+)
 
 /** The bar along a container's front. */
 function frontBar(g: Geometry) {
@@ -95,7 +101,7 @@ function frontBar(g: Geometry) {
   }
 }
 
-const handles: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
+const handleKeys: Handle[] = ['nw', 'n', 'ne', 'e', 'se', 's', 'sw', 'w']
 function handlePos(g: Geometry, h: Handle) {
   const x = h.includes('w') ? g.x : h.includes('e') ? g.x + g.w : g.x + g.w / 2
   const y = h.includes('n') ? g.y : h.includes('s') ? g.y + g.h : g.y + g.h / 2
@@ -162,7 +168,13 @@ const vb = computed(() => `${props.viewBox.x} ${props.viewBox.y} ${props.viewBox
       :class="[
         'item',
         `k-${it.kind}`,
-        { sel: it.key === selected, glow: glowing.has(it.key), drop: it.key === dropTarget, dim: dim(it.key) },
+        {
+          sel: it.key === selected,
+          glow: glowing.has(it.key),
+          drop: it.key === dropTarget,
+          dim: dim(it.key),
+          solid: it.kind === 'shape' && it.solid,
+        },
       ]"
       :data-key="it.key"
       :data-name="it.name"
@@ -199,15 +211,27 @@ const vb = computed(() => `${props.viewBox.x} ${props.viewBox.y} ${props.viewBox
         vector-effect="non-scaling-stroke"
       />
       <text
-        v-if="it.kind !== 'room'"
-        class="label"
-        :x="it.geometry!.x + it.geometry!.w / 2"
-        :y="it.geometry!.y + it.geometry!.h / 2"
-        :font-size="label(it, it.geometry!).size"
+        v-if="it.kind === 'shape' && it.name"
+        class="label float f-shape"
+        :x="shapeLabel(it).x"
+        :y="shapeLabel(it).y"
+        :font-size="shapeLabel(it).size"
+        :stroke-width="px(3)"
         text-anchor="middle"
         dominant-baseline="central"
       >
-        {{ label(it, it.geometry!).text }}
+        {{ shapeLabel(it).text }}
+      </text>
+      <text
+        v-if="it.kind === 'spot' && it.icon"
+        class="label spot-icon"
+        :x="it.geometry!.x + it.geometry!.w / 2"
+        :y="it.geometry!.y + it.geometry!.h / 2"
+        :font-size="Math.min(px(12), it.geometry!.h * 0.7)"
+        text-anchor="middle"
+        dominant-baseline="central"
+      >
+        {{ it.icon }}
       </text>
     </g>
 
@@ -221,10 +245,28 @@ const vb = computed(() => `${props.viewBox.x} ${props.viewBox.y} ${props.viewBox
         :style="{ '--fill': roomColor.get(it.key) }"
         :x="it.geometry!.x + px(7)"
         :y="it.geometry!.y + px(18)"
-        :font-size="label(it, it.geometry!).size"
+        :font-size="roomLabel(it, it.geometry!).size"
         :stroke-width="px(3)"
       >
-        {{ label(it, it.geometry!).text }}
+        {{ roomLabel(it, it.geometry!).text }}
+      </text>
+    </g>
+
+    <!-- Containers' and spots' names float on top, whatever the shape or which way it was turned. -->
+    <g class="float-names" pointer-events="none">
+      <text
+        v-for="l in floating"
+        :key="l.it.key"
+        class="label float"
+        :class="[`f-${l.it.kind}`, { dim: dim(l.it.key) }]"
+        :x="l.x"
+        :y="l.y"
+        :font-size="l.size"
+        :stroke-width="px(3)"
+        text-anchor="middle"
+        dominant-baseline="central"
+      >
+        {{ l.text }}
       </text>
     </g>
 
@@ -239,7 +281,7 @@ const vb = computed(() => `${props.viewBox.x} ${props.viewBox.y} ${props.viewBox
         vector-effect="non-scaling-stroke"
       />
       <rect
-        v-for="h in handles"
+        v-for="h in props.handles ? handleKeys : []"
         :key="h"
         class="handle"
         :data-handle="h"
@@ -301,7 +343,21 @@ const vb = computed(() => `${props.viewBox.x} ${props.viewBox.y} ${props.viewBox
   stroke: color-mix(in srgb, var(--fill, var(--muted)) 70%, transparent);
   stroke-dasharray: 5 4;
 }
-.k-shape .label {
+.k-shape.solid .body {
+  fill: color-mix(in srgb, var(--fill, var(--muted)) 45%, var(--card));
+  stroke: color-mix(in srgb, var(--fill, var(--muted)) 80%, var(--text));
+  stroke-dasharray: none;
+}
+.float {
+  stroke: var(--card);
+  stroke-linejoin: round;
+  paint-order: stroke;
+  transition: opacity 0.25s;
+}
+.f-container {
+  font-weight: 550;
+}
+.float.f-shape {
   fill: var(--muted);
   font-style: italic;
 }

@@ -100,10 +100,21 @@ interior, like a door opening onto shelves.
    and from M3 items) is moved into the container itself. Nothing is lost by editing a layout.
 4. Each compartment takes its leaf's name (or the automatic one), type and reading order (`sort`).
 
-**Templates** (`internal/layout/templates.go`) are ready-made trees: hutch, shelves, pantry, dresser,
-three fridges, chest freezer, kitchen wall, closet, cube shelf, pegboard, toolbox, car and blank. A
-template leaf can carry an **interior** (the hutch's doors open onto two shelves each), which
-becomes that compartment's own layout.
+**Templates** (`internal/layout/templates.go`) are ready-made trees, each in a gallery group:
+- **Kitchen:** the kitchen cabinet (a wall cabinet over the counter, a drawer and two doors, all as
+  one container, since the plan has no heights), wide kitchen cabinet, base, wall, sink and corner
+  cabinets, drawer stack, stove, pantry cabinet and closet, the kitchen wall, four fridges and the
+  hutch.
+- **Living & dining:** shelves, bookcase with doors, cube shelf, TV stand, sideboard, entry bench.
+- **Bedrooms & closets:** three dressers, nightstand, wardrobe, two closets, toy bins, desk.
+- **Bathroom & laundry:** vanity, medicine cabinet, linen closet, laundry area.
+- **Garage & storage:** tote shelving, garage cabinet, workbench, tool chest, pegboard, toolbox,
+  two freezers, the car.
+- **Other:** file cabinet, hook rail, blank.
+
+A template leaf can carry an **interior** (the hutch's doors open onto two shelves each), which
+becomes that compartment's own layout. Interiors are only ever one level deep
+(`TestEveryTemplateIsValid`).
 
 ### Floor plans
 
@@ -117,8 +128,13 @@ corner, and nothing is ever tilted.
     toward.
 
   Turning a container a quarter turn swaps `w` and `h` and moves the front on (`geom.Turn`).
-- **The level's `shapes`** are drawn things that aren't places (stairs, a table, a doorway): each a
+- **The level's `shapes`** are drawn things that aren't places (stairs, a couch, a doorway): each a
   geometry plus `key`, `label` and `color`.
+- **A `solid` shape** is drawn opaque, for furniture that takes up the floor. Shapes draw above
+  rooms and below containers and spots, so a spot ("Remote basket") can sit on the couch. A shape
+  isn't a place, so the spot still belongs to the room.
+- **Labels float.** A container's or spot's name is drawn whole over it, in a top layer, whatever
+  its shape or which way it was turned (`floatLabel` in `web/src/features/plan/plan.ts`).
 - **Only floor-standing places are drawn.** A bin on a shelf isn't drawn, and neither are buildings
   or compartments.
 
@@ -133,6 +149,10 @@ session:
    plan moves it there, with everything in it. Outside every drawn room, it stands on the level
    itself, unless its room isn't drawn yet: then it stays in that room.
 5. It logs one `place.plan` event that names what moved.
+
+**The House view saves single changes the same way.** Putting a container down or moving it in
+Arrange mode sends the level's bounds and shapes unchanged plus that one place, so the same room
+rule applies.
 
 **Moving a place to another level** (through the tree, not the plan) takes it and everything in it
 off the plan, because its shape was drawn on the old level.

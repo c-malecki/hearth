@@ -14,6 +14,10 @@ export const adding = ref<{ parent: Place | null; kind: PlaceKind } | null>(null
 export const editing = ref<Place | null>(null)
 export const editingLayout = ref<Place | null>(null)
 export const editingItem = ref<Item | null>(null)
+/** The container or spot being put down on the map: its outline follows the pointer. */
+export const placing = ref<number | null>(null)
+/** Arrange mode: furniture on the map can be dragged and turned. */
+export const arranging = ref(false)
 
 /** What an "add" button says for adding a kind inside a place. */
 export function addLabel(parent: Place | null, k: PlaceKind): string {
@@ -94,8 +98,24 @@ export function usePlaceActions() {
     })
   }
 
+  /** Whether a place can stand on a map: a container or spot whose level has a floor plan. */
+  function mappable(p: Place | undefined): boolean {
+    return !!p && (p.kind === 'container' || p.kind === 'spot') && !!places.levelOf(p.id)?.geometry
+  }
+
+  /** Starts putting a container or spot down on its level's map. */
+  function place(p: Place) {
+    if (!mappable(p)) return
+    const level = places.levelOf(p.id)
+    if (level && !places.path(Number(router.currentRoute.value.params.id)).some((x) => x.id === level.id))
+      router.push(placeHref(p.id))
+    placing.value = p.id
+  }
+
   return {
     open,
+    mappable,
+    place,
     up,
     add: (parent: Place | null, kind: PlaceKind) => (adding.value = { parent, kind }),
     edit: (p: Place) => (editing.value = p),

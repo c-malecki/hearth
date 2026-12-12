@@ -8,7 +8,15 @@ import ItemDialog from './ItemDialog.vue'
 import { adding, editing, editingItem, editingLayout, usePlaceActions } from './usePlaceActions'
 
 const places = usePlaces()
-const { open } = usePlaceActions()
+const { open, mappable, place } = usePlaceActions()
+
+/** After adding a container or spot: open it, then put it down on the map. */
+function added(id: number) {
+  adding.value = null
+  open(id)
+  const p = places.get(id)
+  if (p && mappable(p) && !p.geometry) place(p)
+}
 // Always show the latest version of the place (the store reloads after each change).
 const fresh = <T extends { id: number }>(p: T | null) => (p ? (places.get(p.id) ?? p) : null)
 </script>
@@ -19,7 +27,7 @@ const fresh = <T extends { id: number }>(p: T | null) => (p ? (places.get(p.id) 
     :parent="adding.parent"
     :kind="adding.kind"
     @close="adding = null"
-    @added="(p) => ((adding = null), open(p.id))"
+    @added="(p) => added(p.id)"
   />
   <edit-place-dialog v-if="editing" :place="fresh(editing)!" @close="editing = null" />
   <split-editor v-if="editingLayout" :place="fresh(editingLayout)!" @close="editingLayout = null" />

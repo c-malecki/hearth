@@ -73,7 +73,11 @@ const menu = computed(() => [
         {
           key: 'template',
           label: 'Use a template',
-          children: places.templates.map((t) => ({ key: `t:${t.key}`, label: `${t.icon} ${t.name}` })),
+          children: places.templateGroups.map(({ group, templates }) => ({
+            key: `g:${group}`,
+            label: group,
+            children: templates.map((t) => ({ key: `t:${t.key}`, label: `${t.icon} ${t.name}` })),
+          })),
         },
       ]
     : []),
@@ -155,7 +159,7 @@ function pick(key: string) {
       <item-grid :place-id="place.id" :highlight="highlight" :min-slots="place.layout ? 4 : 8" />
       <template v-if="things.length">
         <h3 class="faint small">Containers inside (from before the depth limit)</h3>
-        <slot-grid :things="things" :min-slots="0" @open="act.open" />
+        <slot-grid :things="things" :min-slots="0" @open="act.open" @place="(id) => act.place(places.get(id)!)" />
       </template>
     </div>
   </section>

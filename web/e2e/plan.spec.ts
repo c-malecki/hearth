@@ -25,7 +25,7 @@ async function drag(page: Page, from: [number, number], to: [number, number]) {
 async function openPlanOf(page: Page, level: string) {
   await page.getByRole('tab', { name: level }).click()
   await expect(page.getByRole('tab', { name: level, selected: true })).toBeVisible()
-  await expect(page.locator('.stage svg')).toBeVisible()
+  await expect(page.locator('.stage svg.plan')).toBeVisible()
   await page.getByRole('button', { name: 'Edit floor plan' }).click()
   await expect(page.getByRole('heading', { name: /Floor plan/ })).toBeVisible()
   await expect(page.locator('.canvas svg .item').first()).toBeVisible()
@@ -53,7 +53,8 @@ test('drawing a room and putting a container in it', async ({ page }) => {
 
   // A cube shelf, clicked into the playroom.
   await page.getByRole('button', { name: 'Container…' }).click()
-  await page.getByText('Cube shelf', { exact: false }).last().click()
+  await page.getByRole('radio', { name: /Cube shelf/ }).click()
+  await expect(page.locator('.gallery-pop')).toBeHidden()
   const at = await screen(page, 96, 230)
   await page.mouse.click(at.x, at.y)
   await expect(page.locator('.inspector')).toContainText('Will be in Playroom')
@@ -61,9 +62,9 @@ test('drawing a room and putting a container in it', async ({ page }) => {
 
   await page.getByRole('button', { name: 'Save' }).click()
   await expect(page.getByRole('tab', { name: 'Upstairs', selected: true })).toBeVisible()
-  await page.locator('.stage svg .item[data-name="Playroom"]').click({ position: { x: 20, y: 20 } })
+  await page.locator('.stage svg.plan .item[data-name="Playroom"]').click({ position: { x: 20, y: 20 } })
   await expect(window(page, 'Playroom').locator('[data-slot="Toy cubbies"]')).toBeVisible()
-  await expect(page.locator('.stage svg')).toContainText('Playroom')
+  await expect(page.locator('.stage svg.plan')).toContainText('Playroom')
 })
 
 test('dragging the hutch into the living room moves it there', async ({ page }) => {
@@ -86,7 +87,7 @@ test('dragging the hutch into the living room moves it there', async ({ page }) 
   await expect(page.getByText('Moved Hutch → Living room')).toBeVisible()
   await find(page, 'Hutch')
   await expect(page.getByRole('navigation', { name: 'You are here' })).toContainText('Living room')
-  await expect(page.locator('.stage svg .item.glow[data-name="Hutch"]')).toBeVisible()
+  await expect(page.locator('.stage svg.plan .item.glow[data-name="Hutch"]')).toBeVisible()
 })
 
 test('leaving the editor with changes asks first', async ({ page }) => {
@@ -99,4 +100,22 @@ test('leaving the editor with changes asks first', async ({ page }) => {
   await expect(page.getByText('Leave without saving?')).toBeVisible()
   await page.getByRole('button', { name: 'Leave' }).click()
   await expect(page.getByRole('tab', { name: 'Basement', selected: true })).toBeVisible()
+})
+
+test('a turned container keeps its name, and a shape can be solid', async ({ page }) => {
+  await signIn(page)
+  // The demo hutch is turned against the kitchen's west wall: too narrow for its name, which floats.
+  await page.getByRole('tab', { name: 'Main floor' }).click()
+  await expect(page.locator('.stage svg.plan .float-names')).toContainText('Hutch')
+
+  await openPlanOf(page, 'Basement')
+  await page.getByRole('button', { name: 'Shape', exact: true }).click()
+  const at = await screen(page, 400, 250)
+  await page.mouse.click(at.x, at.y)
+  await page.getByPlaceholder('e.g. Stairs').fill('Workbench')
+  await page.locator('.inspector').getByRole('button', { name: 'Solid' }).click()
+  await expect(page.locator('.canvas svg .item.solid[data-name="Workbench"]')).toBeVisible()
+  await page.getByRole('button', { name: 'Save' }).click()
+  await expect(page.getByRole('tab', { name: 'Basement', selected: true })).toBeVisible()
+  await expect(page.locator('.stage svg.plan .item.solid[data-name="Workbench"]')).toBeVisible()
 })

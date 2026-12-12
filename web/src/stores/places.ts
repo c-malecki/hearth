@@ -45,6 +45,12 @@ export const usePlaces = defineStore('places', () => {
   const all = ref<Place[]>([])
   const loaded = ref(false)
   const templates = ref<Template[]>([])
+  /** Templates by gallery group, in the server's order (Kitchen first). */
+  const templateGroups = computed(() => {
+    const groups = new Map<string, Template[]>()
+    for (const t of templates.value) groups.set(t.group, [...(groups.get(t.group) ?? []), t])
+    return [...groups].map(([group, list]) => ({ group, templates: list }))
+  })
 
   const byId = computed(() => new Map(all.value.map((p) => [p.id, p])))
   const kids = computed(() => {
@@ -193,6 +199,7 @@ export const usePlaces = defineStore('places', () => {
     all,
     loaded,
     templates,
+    templateGroups,
     load,
     loadTemplates,
     get,

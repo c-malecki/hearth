@@ -20,6 +20,16 @@ const things = computed(() => places.children(props.place.id).filter((k) => k.ki
 const rooms = computed(() => things.value.filter((t) => t.kind === 'room'))
 const standing = computed(() => things.value.filter((t) => t.kind !== 'room'))
 const addable = computed(() => childKinds[props.place.kind])
+/** How many containers and spots here aren't on the floor's map yet. */
+const unplaced = computed(() =>
+  places.levelOf(props.place.id)?.geometry
+    ? things.value.filter((t) => (t.kind === 'container' || t.kind === 'spot') && !t.geometry).length
+    : 0,
+)
+const placeIt = (id: number) => {
+  const p = places.get(id)
+  if (p) act.place(p)
+}
 
 const icon = (c: unknown) => () => h(NIcon, null, { default: () => h(c as never) })
 const menu = computed(() => [
@@ -85,7 +95,7 @@ function pick(key: string) {
         />
         <template v-if="standing.length">
           <h3 class="faint small">On the floor, in no room</h3>
-          <slot-grid :things="standing" :min-slots="0" @open="act.open" />
+          <slot-grid :things="standing" :min-slots="0" @open="act.open" @place="placeIt" />
         </template>
         <div class="row adds">
           <n-button size="small" @click="act.add(place, 'container')">+ Container</n-button>
@@ -93,11 +103,14 @@ function pick(key: string) {
         </div>
       </template>
       <template v-else>
-        <h3 class="faint small">Containers and spots</h3>
+        <h3 class="faint small">
+          Containers and spots<span v-if="unplaced" class="unplaced"> · {{ unplaced }} not on the map</span>
+        </h3>
         <slot-grid
           :things="things"
           :add-label="addable.includes('container') ? addLabel(place, 'container') : null"
           :glow="open"
+          @place="placeIt"
           @open="act.open"
           @add="act.add(place, 'container')"
         />
@@ -112,6 +125,10 @@ function pick(key: string) {
 </template>
 
 <style scoped>
+.unplaced {
+  color: var(--accent);
+  font-weight: 600;
+}
 .window {
   width: 320px;
   flex: none;

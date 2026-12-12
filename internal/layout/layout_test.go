@@ -2,6 +2,7 @@ package layout
 
 import (
 	"math"
+	"slices"
 	"testing"
 
 	"hearth/internal/domain"
@@ -145,6 +146,9 @@ func TestEveryTemplateIsValid(t *testing.T) {
 			t.Errorf("duplicate template key %q", tp.Key)
 		}
 		seen[tp.Key] = true
+		if !slices.Contains(Groups, tp.Group) {
+			t.Errorf("%s: unknown group %q", tp.Key, tp.Group)
+		}
 		root, inner := Build(tp.Root)
 		if err := Validate(&root); err != nil {
 			t.Errorf("%s: %v", tp.Key, err)
@@ -153,6 +157,9 @@ func TestEveryTemplateIsValid(t *testing.T) {
 			r := in.Root
 			if err := Validate(&r); err != nil {
 				t.Errorf("%s interior: %v", tp.Key, err)
+			}
+			if len(in.Interiors) > 0 {
+				t.Errorf("%s: an interior has interiors of its own (only one level is allowed)", tp.Key)
 			}
 		}
 		if tp.Size.W <= 0 || tp.Size.H <= 0 {

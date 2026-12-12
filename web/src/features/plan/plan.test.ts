@@ -1,6 +1,20 @@
 import { describe, expect, it } from 'vitest'
 import type { Geometry } from '@/api/types'
-import { boxFrom, contains, drawOrder, feet, fit, footprint, moveTo, resize, roomAt, turn, type PlanItem } from './plan'
+import {
+  boxFrom,
+  contains,
+  drawOrder,
+  feet,
+  fit,
+  floatLabel,
+  footprint,
+  ghostAt,
+  moveTo,
+  resize,
+  roomAt,
+  turn,
+  type PlanItem,
+} from './plan'
 
 const rect = (x: number, y: number, w: number, h: number): Geometry => ({ shape: 'rect', x, y, w, h })
 const item = (key: string, kind: PlanItem['kind'], g: Geometry | null): PlanItem => ({
@@ -78,5 +92,53 @@ describe('the floor plan geometry', () => {
       item('attic', 'room', null),
     ]).map((i) => i.key)
     expect(order).toEqual(['bedroom', 'closet', 'stairs', 'hutch', 'cat bowl'])
+  })
+})
+
+describe('floating labels', () => {
+  const hutch: PlanItem = {
+    key: 'p1',
+    kind: 'container',
+    name: 'Hutch',
+    icon: '🗄️',
+    color: '',
+    geometry: rect(0, 0, 18, 40),
+  }
+  it('gives a turned, narrow container its full name, centered', () => {
+    // 18 inches wide at half an inch per pixel is 36 px: too narrow for the name, which floats over.
+    const l = floatLabel(hutch, hutch.geometry!, 0.5)
+    expect(l).toMatchObject({ text: '🗄️ Hutch', x: 9, y: 20 })
+  })
+  it('shows only the icon when the object is tiny on screen', () => {
+    expect(floatLabel(hutch, hutch.geometry!, 4).text).toBe('🗄️')
+  })
+  it("floats a spot's name above it, and cuts very long names", () => {
+    const spot: PlanItem = {
+      key: 'p2',
+      kind: 'spot',
+      name: 'Cat bowl',
+      icon: '📍',
+      color: '',
+      geometry: rect(100, 100, 18, 18),
+    }
+    const l = floatLabel(spot, spot.geometry!, 0.5)
+    expect(l.text).toBe('Cat bowl')
+    expect(l.y).toBeLessThan(100)
+    const long = { ...hutch, name: 'The very long name of a cabinet in the hall' }
+    expect(Array.from(floatLabel(long, long.geometry!, 0.5).text)).toHaveLength(28)
+  })
+})
+
+describe('putting something down', () => {
+  it('centers a container on the pointer, snapped, facing down', () => {
+    const g = ghostAt('container', { w: 40, h: 36, d: 18 }, 'front', 100, 100)
+    expect(g).toEqual({ shape: 'rect', x: 78, y: 90, w: 40, h: 18, front: 'bottom' })
+  })
+  it('turns it: width and depth swap and the front moves on', () => {
+    const g = ghostAt('container', { w: 40, h: 36, d: 18 }, 'front', 100, 100, 1)
+    expect(g).toMatchObject({ w: 18, h: 40, front: 'left' })
+  })
+  it('makes a spot a small circle', () => {
+    expect(ghostAt('spot', null, 'front', 30, 30)).toMatchObject({ shape: 'ellipse', w: 18, h: 18 })
   })
 })

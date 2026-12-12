@@ -176,6 +176,8 @@ type PlanShape struct {
 	Key   string `json:"key"`
 	Label string `json:"label"`
 	Color string `json:"color"`
+	// Solid shapes are drawn opaque, for furniture that takes up the floor (a couch).
+	Solid bool `json:"solid,omitempty"`
 	Geometry
 }
 

@@ -999,6 +999,8 @@ export interface components {
       key: string
       label: string
       color: string
+      /** @description Drawn opaque */
+      solid?: boolean
     }
     /** @description An existing room, container or spot (id), or a new one (key, kind, name, template) */
     PlanPlace: {
@@ -1081,6 +1083,8 @@ export interface components {
       name: string
       description: string
       icon: string
+      /** @description The gallery's group: Kitchen, Living & dining, Bedrooms & closets, Bathroom & laundry, Garage & storage, Other */
+      group: string
       view: components['schemas']['View']
       size: components['schemas']['Size']
       root: components['schemas']['TemplateCell']

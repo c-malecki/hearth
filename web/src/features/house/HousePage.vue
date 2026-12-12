@@ -21,7 +21,7 @@ import MapStage from './MapStage.vue'
 import PlaceSearch from './PlaceSearch.vue'
 import PlaceWindow from './PlaceWindow.vue'
 import WhereBar from './WhereBar.vue'
-import { adding, editing, editingItem, editingLayout, usePlaceActions } from './usePlaceActions'
+import { adding, arranging, editing, editingItem, editingLayout, placing, usePlaceActions } from './usePlaceActions'
 
 const places = usePlaces()
 const items = useItems()
@@ -102,6 +102,7 @@ function keys(e: KeyboardEvent) {
   }
   if (modalOpen || (e.target as HTMLElement)?.closest('input, textarea, [contenteditable], .n-modal, .n-drawer')) return
   if (e.ctrlKey || e.metaKey || e.altKey) return
+  if (e.key === 'Escape' && (placing.value || arranging.value)) return // the map's own Esc
   if (e.key === 'Escape' && here.value && here.value.kind !== 'level' && here.value.kind !== 'building') {
     e.preventDefault()
     act.up(here.value)

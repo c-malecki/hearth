@@ -24,7 +24,10 @@ func TestDrawingAFloorPlan(t *testing.T) {
 
 	res, err := a.SavePlan(ctx, sam, main.ID, PlanChange{
 		Bounds: domain.Geometry{W: 480, H: 360},
-		Shapes: []domain.PlanShape{{Key: "s1", Label: "Stairs", Geometry: *box(400, 0, 40, 120)}},
+		Shapes: []domain.PlanShape{
+			{Key: "s1", Label: "Stairs", Geometry: *box(400, 0, 40, 120)},
+			{Key: "s2", Label: "Couch", Solid: true, Geometry: *box(200, 200, 84, 36)},
+		},
 		Places: []PlanPlace{
 			{ID: kitchen.ID, Geometry: box(0, 0, 180, 144)},
 			{ID: dining.ID, Geometry: box(180, 0, 180, 144)},
@@ -37,8 +40,11 @@ func TestDrawingAFloorPlan(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Added) != 3 || res.Level.Geometry.W != 480 || len(res.Level.Shapes) != 1 {
+	if len(res.Added) != 3 || res.Level.Geometry.W != 480 || len(res.Level.Shapes) != 2 {
 		t.Fatalf("result = %+v", res)
+	}
+	if lv := place(t, a, main.ID); lv.Shapes[0].Solid || !lv.Shapes[1].Solid {
+		t.Errorf("only the couch should be solid: %+v", lv.Shapes)
 	}
 	if p := place(t, a, res.Added["n1"]); p.ParentID != kitchen.ID || p.Template != "pantry" {
 		t.Errorf("the new pantry is in %d (template %q), want the kitchen", p.ParentID, p.Template)

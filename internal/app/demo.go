@@ -64,6 +64,12 @@ func shape(key, label string, s domain.Shape, x, y, w, h float64) domain.PlanSha
 	return domain.PlanShape{Key: key, Label: label, Geometry: domain.Geometry{Shape: s, X: x, Y: y, W: w, H: h}}
 }
 
+// solid is a shape drawn opaque: furniture that takes up the floor.
+func solid(p domain.PlanShape) domain.PlanShape {
+	p.Solid = true
+	return p
+}
+
 // demoHouse is the house the demo starts with, shaped like the real one Hearth is first built for:
 // the kitchen pilot (the hutch that's also the pet pantry, the pantry, a wall of cabinets, the
 // fridge), the kids' rooms, the basement, the garage with the car, and the yard. Its floors are
@@ -80,13 +86,14 @@ var demoHouse = []demoPlace{
 			),
 		),
 		floor("Main floor", "🛋️", 576, 264, []domain.PlanShape{
-			shape("s1", "Island", domain.Rect, 72, 84, 72, 36),
-			shape("s2", "Couch", domain.Rect, 300, 180, 96, 36),
+			solid(shape("s1", "Island", domain.Rect, 72, 84, 72, 36)),
+			solid(shape("s2", "Couch", domain.Rect, 300, 180, 96, 36)),
 			shape("s3", "Coffee table", domain.Ellipse, 318, 110, 60, 36),
 			shape("s4", "Stairs", domain.Rect, 492, 96, 48, 120),
 		},
 			room("Kitchen", "🍳", 0, 0, 216, 192,
 				container("North wall", "kitchen-wall", "kitchen cabinets").stands(48, 0, 0),
+				container("Coffee cabinet", "kitchen-cabinet", "coffee station").stands(0, 30, 3),
 				container("Fridge", "fridge-french", "refrigerator").stands(174, 0, 0),
 				container("Hutch", "hutch", "pet pantry").stands(0, 96, 3),
 				container("Pantry", "pantry").stands(150, 174, 2),
@@ -94,6 +101,7 @@ var demoHouse = []demoPlace{
 			),
 			room("Living room", "🛋️", 216, 0, 264, 240,
 				container("TV cubbies", "cubbies").stands(326, 0, 0),
+				spot("Remote basket", "🎮").stands(339, 189, 0),
 			),
 			room("Hall closet", "🧥", 480, 0, 72, 60, container("Closet", "closet").stands(492, 0, 0)),
 		),

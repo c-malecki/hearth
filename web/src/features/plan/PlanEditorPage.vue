@@ -19,20 +19,25 @@ import {
   ZoomIn,
   ZoomOut,
 } from '@vicons/tabler'
-import { NButton, NButtonGroup, NIcon, NInput, NInputNumber, NPopselect, NSpin, useDialog, useMessage } from 'naive-ui'
+import { NButton, NButtonGroup, NIcon, NInput, NInputNumber, NPopover, NSpin, useDialog, useMessage } from 'naive-ui'
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, useRoute, useRouter } from 'vue-router'
 import { errorText } from '@/api/client'
 import type { Geometry, PlanChange, Place } from '@/api/types'
+import SlotGrid from '@/features/house/SlotGrid.vue'
 import { placeHref } from '@/features/places/links'
+import TemplateGallery from '@/features/places/TemplateGallery.vue'
 import { usePlaces } from '@/stores/places'
 import {
   boxFrom,
   center,
+  centerAt,
   defaultSize,
+  DRAG_PLACE,
+  DRAG_TEMPLATE,
   feet,
   fit,
-  footprint,
+  ghostAt,
   GRID,
   moveTo,
   planItems,
@@ -51,6 +56,7 @@ type Tool =
   | { kind: 'room' | 'shape'; shape: 'rect' | 'ellipse' }
   | { kind: 'container'; template: string }
   | { kind: 'spot' }
+  | { kind: 'place'; key: string } // something in the house, not drawn yet, being put down
 
 const route = useRoute()
 const router = useRouter()
@@ -76,6 +82,9 @@ const dropTarget = ref<string | null>(null)
 const preview = ref<PlanItem | null>(null)
 const pointer = ref<{ x: number; y: number } | null>(null)
 let counter = 0
+/** Quarter turns for what's being put down (R), before it's down. */
+const ghostTurns = ref(0)
+watch(tool, () => (ghostTurns.value = 0))
 
 const plan = ref<InstanceType<typeof PlanSvg> | null>(null)
 const canvas = ref<HTMLElement | null>(null)
@@ -138,7 +147,34 @@ onMounted(async () => {
 const sel = computed(() => items.value.find((i) => i.key === selected.value) ?? null)
 const onPlan = computed(() => items.value.filter((i) => i.geometry))
 const offPlan = computed(() => items.value.filter((i) => !i.geometry && i.id))
-const shown = computed(() => (preview.value ? [...items.value, preview.value] : items.value))
+/** Where a container, spot or room would land if put down at x, y. */
+function ghostFor(kind: Kind, size: Place['size'], view: Place['view'], x: number, y: number): Geometry {
+  if (kind === 'container' || kind === 'spot') return ghostAt(kind, size, view, x, y, ghostTurns.value)
+  const [w, h] = defaultSize[kind]
+  return centerAt({ shape: 'rect', x: 0, y: 0, w, h }, x, y)
+}
+/** The outline following the pointer while a container is picked or something is being put down. */
+const ghost = computed<PlanItem | null>(() => {
+  const t = tool.value
+  const at = pointer.value
+  if (!at || preview.value) return null
+  if (t.kind === 'container') {
+    const tpl = places.templates.find((x) => x.key === t.template)
+    const g = ghostFor('container', tpl?.size ?? null, tpl?.view ?? 'front', at.x, at.y)
+    return { key: '__ghost', kind: 'container', name: tpl?.name ?? '', icon: tpl?.icon ?? '', color: '', geometry: g }
+  }
+  if (t.kind === 'place') {
+    const it = items.value.find((i) => i.key === t.key)
+    const p = it?.id ? places.get(it.id) : undefined
+    if (!it || !p) return null
+    return { ...it, key: '__ghost', geometry: ghostFor(it.kind, p.size, p.view, at.x, at.y) }
+  }
+  return null
+})
+const shown = computed(() => {
+  const extra = preview.value ?? ghost.value
+  return extra ? [...items.value, extra] : items.value
+})
 
 function counted(kind: Kind) {
   const n = onPlan.value.filter((i) => i.kind === kind).length
@@ -158,7 +194,7 @@ async function save() {
     bounds: { shape: 'rect', x: 0, y: 0, w: bounds.value.w, h: bounds.value.h },
     shapes: items.value
       .filter((i) => i.kind === 'shape' && i.geometry)
-      .map((i) => ({ key: i.key, label: i.name, color: i.color, ...i.geometry! })),
+      .map((i) => ({ key: i.key, label: i.name, color: i.color, solid: !!i.solid, ...i.geometry! })),
     places: items.value
       .filter((i) => i.kind !== 'shape' && (i.id || i.geometry))
       .map((i) =>
@@ -324,6 +360,7 @@ function onMove(e: PointerEvent) {
     case 'draw': {
       const b = boxFrom(gesture.from.x, gesture.from.y, p.x, p.y, snapping)
       const t = tool.value
+      if (t.kind === 'place') break // put down where the click lands, at its own size
       const shape = t.kind === 'room' || t.kind === 'shape' ? t.shape : t.kind === 'spot' ? 'ellipse' : 'rect'
       preview.value = {
         key: '__draw',
@@ -371,6 +408,17 @@ function hover(e: PointerEvent) {
 function create(at: { x: number; y: number }, dragged: Box) {
   const t = tool.value
   if (t.kind === 'select') return
+  if (t.kind === 'place') {
+    const it = items.value.find((i) => i.key === t.key)
+    const p = it?.id ? places.get(it.id) : undefined
+    if (it && p) {
+      const g = ghostFor(it.kind, p.size, p.view, at.x, at.y)
+      change(() => setGeometry(it.key, g))
+      selected.value = it.key
+    }
+    tool.value = { kind: 'select' }
+    return
+  }
   const big = dragged.w >= GRID && dragged.h >= GRID
   const sized = (w: number, h: number): Box =>
     big ? dragged : { x: Math.round((at.x - w / 2) / GRID) * GRID, y: Math.round((at.y - h / 2) / GRID) * GRID, w, h }
@@ -389,14 +437,15 @@ function create(at: { x: number; y: number }, dragged: Box) {
       break
     }
     case 'spot': {
-      const b = sized(...defaultSize.spot)
-      it = { key: `n${n}`, kind: 'spot', name: '', icon: '📍', color: '', geometry: { shape: 'ellipse', ...b } }
+      const g = big ? { shape: 'ellipse' as const, ...dragged } : ghostFor('spot', null, 'front', at.x, at.y)
+      it = { key: `n${n}`, kind: 'spot', name: '', icon: '📍', color: '', geometry: g }
       break
     }
     case 'container': {
       const tpl = places.templates.find((x) => x.key === t.template)
-      const [w, h] = footprint(tpl?.size, tpl?.view ?? 'front')
-      const b = sized(w, h)
+      const g: Geometry = big
+        ? { shape: 'rect', ...dragged, front: 'bottom' }
+        : ghostFor('container', tpl?.size ?? null, tpl?.view ?? 'front', at.x, at.y)
       it = {
         key: `n${n}`,
         kind: 'container',
@@ -404,7 +453,7 @@ function create(at: { x: number; y: number }, dragged: Box) {
         icon: tpl?.icon ?? '',
         color: '',
         template: t.template,
-        geometry: { shape: 'rect', ...b, front: 'bottom' },
+        geometry: g,
       }
       break
     }
@@ -415,19 +464,48 @@ function create(at: { x: number; y: number }, dragged: Box) {
   nextTick(() => nameInput.value?.focus())
 }
 
-/** Puts something that's in the house but not drawn yet in the middle of the view. */
+/** Starts putting down something that's in the house but not drawn yet: its outline follows the
+ * pointer until a click. */
 function putOnPlan(it: PlanItem) {
-  const p = it.id ? places.get(it.id) : undefined
-  const [w, h] = it.kind === 'container' ? footprint(p?.size, p?.view ?? 'front') : defaultSize[it.kind as 'room']
-  const c = center(view.value)
-  const g: Geometry = moveTo(
-    { shape: it.kind === 'spot' ? 'ellipse' : 'rect', x: 0, y: 0, w, h },
-    c.x - w / 2,
-    c.y - h / 2,
-  )
-  if (it.kind === 'container') g.front = 'bottom'
-  change(() => setGeometry(it.key, g))
-  selected.value = it.key
+  tool.value = { kind: 'place', key: it.key }
+}
+/** The things not drawn yet, as tiles grouped by the room they're in. */
+const toPlace = computed(() => {
+  const groups = new Map<string, Place[]>()
+  for (const it of offPlan.value) {
+    const p = places.get(it.id!)
+    if (!p) continue
+    const room = p.parentId === levelId.value ? 'On the floor' : (places.get(p.parentId)?.name ?? '')
+    groups.set(room, [...(groups.get(room) ?? []), p])
+  }
+  return [...groups].map(([room, list]) => ({ room, list }))
+})
+function placeById(id: number) {
+  const it = items.value.find((i) => i.id === id)
+  if (it) putOnPlan(it)
+}
+
+/** A tile or preset dropped on the canvas goes down where it was dropped. */
+function dragOver(e: DragEvent) {
+  const types = e.dataTransfer?.types ?? []
+  if (!types.includes(DRAG_PLACE) && !types.includes(DRAG_TEMPLATE)) return
+  e.preventDefault()
+  pointer.value = plan.value?.toPlan(e) ?? null
+}
+function drop(e: DragEvent) {
+  const dt = e.dataTransfer
+  if (!dt) return
+  const at = plan.value!.toPlan(e)
+  const template = dt.getData(DRAG_TEMPLATE)
+  const id = Number(dt.getData(DRAG_PLACE))
+  if (template) tool.value = { kind: 'container', template }
+  else if (id) {
+    const it = items.value.find((i) => i.id === id)
+    if (!it) return
+    tool.value = { kind: 'place', key: it.key }
+  } else return
+  e.preventDefault()
+  create(at, { x: at.x, y: at.y, w: 0, h: 0 })
 }
 
 // ---- Changing the selection ----
@@ -482,6 +560,10 @@ function setColor(c: string) {
   const it = sel.value
   if (it) change(() => (it.color = c))
 }
+function setSolid(solid: boolean) {
+  const it = sel.value
+  if (it && !!it.solid !== solid) change(() => (it.solid = solid))
+}
 
 /** Which room a selected container or spot will be in after saving. */
 const willBeIn = computed(() => {
@@ -523,7 +605,8 @@ function keys(e: KeyboardEvent) {
     const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key]
     if (d) nudge(d[0]!, d[1]!)
   } else if (e.key === 'r' || e.key === 'R') {
-    turnSelected()
+    if (tool.value.kind === 'container' || tool.value.kind === 'place' || tool.value.kind === 'spot') ghostTurns.value++
+    else turnSelected()
   } else if (e.key === 'Escape') {
     if (tool.value.kind !== 'select') tool.value = { kind: 'select' }
     else selected.value = null
@@ -552,14 +635,20 @@ onBeforeUnmount(() => {
 
 const isTool = (kind: Tool['kind'], shape?: string) =>
   tool.value.kind === kind && (!shape || ('shape' in tool.value && tool.value.shape === shape))
-const templateOptions = computed(() => places.templates.map((t) => ({ label: `${t.icon} ${t.name}`, value: t.key })))
+const galleryOpen = ref(false)
+function pickTemplate(key: string) {
+  tool.value = { kind: 'container', template: key }
+  galleryOpen.value = false
+}
 const containerTemplate = computed(() => (tool.value.kind === 'container' ? tool.value.template : null))
 const hint = computed(() => {
   switch (tool.value.kind) {
     case 'select':
       return 'Click to select · drag to move · drag the empty floor to pan · scroll to zoom · R turns · Delete removes'
     case 'container':
-      return 'Click where it stands (or drag its size). Esc stops drawing.'
+      return 'Click where it stands (or drag its size). R turns it. Esc stops.'
+    case 'place':
+      return 'Click where it stands. R turns it. Esc for later.'
     case 'spot':
       return 'Click where the spot is. Esc stops drawing.'
     default:
@@ -615,15 +704,15 @@ const hint = computed(() => {
           <button :class="{ on: isTool('room', 'ellipse') }" @click="tool = { kind: 'room', shape: 'ellipse' }">
             <n-icon :component="Circle" :size="18" />Round room
           </button>
-          <n-popselect
-            :value="containerTemplate"
-            :options="templateOptions"
-            trigger="click"
-            scrollable
-            @update:value="(t: string) => (tool = { kind: 'container', template: t })"
-          >
-            <button :class="{ on: isTool('container') }"><n-icon :component="BoxIcon" :size="18" />Container…</button>
-          </n-popselect>
+          <n-popover v-model:show="galleryOpen" trigger="click" placement="right-start" :show-arrow="false">
+            <template #trigger>
+              <button :class="{ on: isTool('container') }"><n-icon :component="BoxIcon" :size="18" />Container…</button>
+            </template>
+            <div class="gallery-pop">
+              <p class="faint small">Click one, then click the plan. Or drag it onto the plan.</p>
+              <template-gallery :model-value="containerTemplate ?? ''" compact @update:model-value="pickTemplate" />
+            </div>
+          </n-popover>
           <button :class="{ on: isTool('spot') }" @click="tool = { kind: 'spot' }">
             <n-icon :component="MapPin" :size="18" />Spot
           </button>
@@ -636,20 +725,27 @@ const hint = computed(() => {
         </div>
         <p class="faint small">Shapes are things that aren't places: stairs, a table, a doorway.</p>
 
-        <template v-if="offPlan.length">
-          <h3 class="faint small">Not on the plan yet</h3>
-          <ul class="off">
-            <li v-for="it in offPlan" :key="it.key">
-              <span class="grow">{{ it.icon }} {{ it.name }}</span>
-              <n-button size="tiny" @click="putOnPlan(it)">Place</n-button>
-            </li>
-          </ul>
+        <template v-if="toPlace.length">
+          <h3 class="faint small">To place</h3>
+          <p class="faint small">In the house, not on the plan yet. Click one, or drag it onto the plan.</p>
+          <div v-for="g in toPlace" :key="g.room" class="to-place">
+            <h4 class="faint small">{{ g.room }}</h4>
+            <slot-grid :things="g.list" :min-slots="0" mapped @open="placeById" @place="placeById" />
+          </div>
         </template>
       </aside>
 
       <!-- The canvas. -->
       <div class="canvas-wrap">
-        <div ref="canvas" class="canvas" @wheel="wheel" @pointermove="hover" @pointerleave="pointer = null">
+        <div
+          ref="canvas"
+          class="canvas"
+          @wheel="wheel"
+          @pointermove="hover"
+          @pointerleave="pointer = null"
+          @dragover="dragOver"
+          @drop="drop"
+        >
           <plan-svg
             ref="plan"
             :items="shown"
@@ -750,6 +846,14 @@ const hint = computed(() => {
                 @click="setColor(c)"
               />
             </div>
+          </div>
+
+          <div v-if="sel.kind === 'shape'" class="field">
+            <span>Fill</span>
+            <n-button-group size="small">
+              <n-button :type="sel.solid ? 'default' : 'primary'" @click="setSolid(false)">Outline</n-button>
+              <n-button :type="sel.solid ? 'primary' : 'default'" @click="setSolid(true)">Solid</n-button>
+            </n-button-group>
           </div>
 
           <div class="actions">
@@ -880,18 +984,18 @@ const hint = computed(() => {
   background: var(--accent-soft);
   font-weight: 600;
 }
-.off {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: grid;
-  gap: 4px;
+.to-place h4 {
+  margin: 6px 0 4px;
+  font-weight: 600;
 }
-.off li {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 0.9rem;
+.gallery-pop {
+  width: min(480px, 80vw);
+  max-height: 70vh;
+  overflow-y: auto;
+  padding: 4px;
+}
+.gallery-pop > p {
+  margin: 0 0 8px;
 }
 .canvas-wrap {
   display: flex;

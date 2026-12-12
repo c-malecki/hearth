@@ -426,6 +426,7 @@ components:
             key: { type: string }
             label: { type: string }
             color: { type: string }
+            solid: { type: boolean, description: Drawn opaque, for furniture that takes up the floor (a couch) }
     PlanPlace:
       type: object
       description: An existing room, container or spot (id), or a new one (key, kind, name, template)
@@ -510,12 +511,13 @@ components:
         moved: { type: integer, description: Things moved out of removed compartments into the container }
     Template:
       type: object
-      required: [key, name, description, icon, view, size, root]
+      required: [key, name, description, icon, group, view, size, root]
       properties:
         key: { type: string }
         name: { type: string }
         description: { type: string }
         icon: { type: string }
+        group: { type: string, description: "The gallery's group: Kitchen, Living & dining, Bedrooms & closets, Bathroom & laundry, Garage & storage, Other" }
         view: { $ref: "#/components/schemas/View" }
         size: { $ref: "#/components/schemas/Size" }
         root: { $ref: "#/components/schemas/TemplateCell" }
